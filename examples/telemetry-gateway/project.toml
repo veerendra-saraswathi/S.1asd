@@ -1,0 +1,24 @@
+# A worked example: the telemetry gateway of a civilian drone inspection company.
+# Its requirements follow those S1.a's MAVLink gateway was built and tested against.
+
+[project]
+id = "telemetry-gateway"
+name = "Telemetry Gateway"
+software_prefix = "SW"
+scope = """
+This specification covers the software of the Telemetry Gateway, which runs on a ground
+station beside an inspection drone's radio. It reads the drone's telemetry and carries it
+to the company's data platform, where flights are recorded, checked against their
+authorisation and reviewed. It reads from the drone and never commands it. The system
+requirements it derives from are in the System Requirements Specification, and its
+external interfaces in the Interface Requirements Specification (section 2)."""
+
+[sources]
+sysrs = ["sysrs.md"]
+irs = ["irs.md"]
+mom = ["mom-2026-11-20.md"]
+
+[groups]
+TLM = "Telemetry"
+SEC = "Security"
+OPS = "Operations"

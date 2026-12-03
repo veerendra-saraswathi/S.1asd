@@ -1,0 +1,45 @@
+# The SRS template: the document's sections, in order, and where each one's content comes from.
+#
+# An organisation replaces this file with its own layout. A section's `content` is one of:
+#   project.<key>     text a person wrote in project.toml's [project] (scope, overview, ...)
+#   requirements      the software requirements, one subsection per group
+#   references        the source documents, with their SHA-256
+#   qualification     each requirement's verification method
+#   traceability      system requirement to software requirements, and back
+#   decisions         the design-review decisions applied, and to what
+#   checks            what was checked, and what a person must still review
+#
+# This layout follows the outline of a common public-domain SRS description
+# (scope, referenced documents, requirements, qualification, traceability, notes).
+
+[document]
+kind = "SRS"
+title = "Software Requirements Specification"
+
+[[section]]
+title = "Scope"
+content = "project.scope"
+
+[[section]]
+title = "Referenced documents"
+content = "references"
+
+[[section]]
+title = "Requirements"
+content = "requirements"
+
+[[section]]
+title = "Qualification provisions"
+content = "qualification"
+
+[[section]]
+title = "Requirements traceability"
+content = "traceability"
+
+[[section]]
+title = "Notes"
+content = "decisions"
+
+[[section]]
+title = "Generation checks"
+content = "checks"

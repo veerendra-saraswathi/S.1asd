@@ -1,0 +1,30 @@
+[project]
+name = "s1asd"
+version = "0.1.0"
+description = "Engineering documents from requirements and code, drafted by a local model, traced to their sources and versioned"
+requires-python = ">=3.13"
+# The standard library, plus S.1aip for its model backends, prompt store, trace log and
+# grounding checks. Nothing here needs the internet at run time.
+dependencies = ["s1aip"]
+
+[project.scripts]
+s1asd = "s1asd.cli:main"
+
+[tool.uv.sources]
+s1aip = { git = "https://github.com/veerendra-saraswathi/S.1aip", rev = "940f1ff39c70406a40b1f795c85cfef44b75f09f" }
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/s1asd"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110

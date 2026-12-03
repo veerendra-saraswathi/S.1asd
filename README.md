@@ -1,0 +1,148 @@
+# S.1asd
+
+S.1asd drafts engineering documents from the documents and code a project already has,
+on a local model, with every statement traced to where it came from and every version
+kept. It starts with the Software Requirements Specification. The aim is the whole
+software life cycle, run offline by governed agents: requirements, design, code, tests
+and test reports.
+
+Any organisation that builds software under a documented process meets the same
+problems:
+
+- the documents are rewritten by hand from earlier ones;
+- the traceability between them is kept by hand;
+- reviews cannot tell what a generator invented.
+
+The first users are a civilian drone company's flight and ground software. Nothing here
+is specific to drones.
+
+It is part of Samanvaya:
+
+- [S2](https://github.com/veerendra-saraswathi/S2) holds the record: requirements and
+  documents as ontology objects, versions, approvals and audit.
+- [S.1aip](https://github.com/veerendra-saraswathi/S.1aip) is the governed AI layer.
+  S.1asd uses its model backends, prompt store, hash-chained trace log and eval gate.
+- [S.1apo](https://github.com/veerendra-saraswathi/S.1apo) delivers its releases and
+  models to sites with no internet.
+
+## Rules it is built on
+
+1. **The model writes statements, code writes documents.** The model drafts requirement
+   statements and nothing else. A document's scope is written by a person. Its
+   references, qualification table, traceability matrix and notes are assembled by
+   code from the sources.
+2. **Every statement names its sources.** A software requirement cites the system
+   requirement it comes from, and any interface requirement or review decision it uses.
+3. **Checked before it is used.** Each answer from the model is checked:
+   - exactly one "shall";
+   - a known verification method;
+   - every source it cites exists, and its parent is among them;
+   - every number it states appears in a source it cites.
+
+   An answer that fails goes back to the model once, with its problems listed. If it
+   fails again, it is kept and marked for review. It is never silently dropped.
+4. **Drafts until a person approves.** A generated document is a DRAFT. It becomes a
+   baseline only through S2's approval, by a second person.
+5. **Versioned and reproducible.** Documents are committed to a git repository of their
+   own and tagged `SRS-<project>-v<N>`. Each commit names the hash of every input, the
+   model's digest, the prompt version and the template's hash. The same inputs a second
+   time make no new version. Every model call is written to a hash-chained trace log.
+6. **Offline.** Models run locally (Ollama). Nothing is fetched at run time.
+7. **Civilian use only,** under the rules in S1.a's
+   [Civilian use](https://github.com/veerendra-saraswathi/S1.a#civilian-use) section.
+
+## Try it
+
+```bash
+make test        # unit tests: no model, no network
+make demo-fake   # the example SRS with a stand-in model, into var/docs-fake
+make demo        # the example SRS on a local model (ollama pull qwen2.5:7b)
+```
+
+```bash
+uv run s1asd extract examples/telemetry-gateway
+uv run s1asd srs examples/telemetry-gateway --store var/docs
+uv run s1asd trace verify
+```
+
+`examples/telemetry-gateway` is a worked example: the system requirements, interface
+requirements and design-review minutes for a drone's telemetry gateway. They follow
+those S1.a's MAVLink gateway was built and tested against.
+
+## A project
+
+A project is a folder with `project.toml` and its sources: Markdown, text or Word
+(.docx), read with the standard library.
+
+```toml
+[project]
+id = "telemetry-gateway"
+name = "Telemetry Gateway"
+scope = "..."             # written by a person
+software_prefix = "SW"    # SYS-TLM-001 becomes SW-TLM-001.1, .2, ...
+
+[sources]
+sysrs = ["sysrs.md"]      # system requirements
+irs = ["irs.md"]          # interface requirements
+mom = ["mom-2026-11-20.md"]   # minutes of design reviews
+
+[groups]                  # the requirement sections, in order
+TLM = "Telemetry"
+```
+
+A requirement in the sources is a statement with an identifier and "shall". It can be
+written on a line (`SYS-TLM-001: The system shall ...`), as a list item, in bold or as
+a table row.
+
+A "shall" with no identifier is reported, not used: nothing could trace to it.
+
+A decision is an item under a "Decisions" heading in the minutes. It applies to the
+requirements it names, and the model is shown it with them.
+
+The document's layout is a template (`templates/srs.toml`): its sections, in order, and
+what fills each one. An organisation replaces it with its own.
+
+## Milestones
+
+| | Milestone | Done when |
+|---|---|---|
+| G0 ✅ | Sources and extraction: Markdown, text and Word; requirements, decisions, warnings | The example's 10 system and 5 interface requirements and 4 decisions are found, with nothing guessed |
+| G1 ✅ | SRS from SysRS, IRS and minutes, on a local model; checked, traced and versioned | The example's SRS is drafted on qwen2.5:7b: 13 requirements, each tracing to its sources, none with an invented value |
+| G2 | File the SRS in S2: `Requirement` objects `derivedFrom` their parents, the document proposed for baseline | A person approves the baseline in S2; the audit chain holds it |
+| G3 | Evals: graded example projects, a human-review form and S.1aip's release gate | A prompt change that loses coverage or invents a value is refused |
+| G4 | SDD and ICD, from the SRS, the interface requirements and the code | The SDD for S1.a's gateway names its real packages; the ICD matches its contract |
+| G5 | STP and STR, from the SRS and real test results | A test report names each requirement's verdict from a real test run |
+| G6 | Agents through the cycle: implement from the design, build, test and fix in an offline CI loop | A requirement change flows to code, tests and an STR, with each step proposed for approval |
+
+## First run on a local model
+
+The example on qwen2.5:7b (2026-12-03, 6.5 minutes on a laptop that was swapping):
+
+- 10 system requirements in, 13 software requirements out. 7 were allocated to software
+  and 3 declared not.
+- Every answer passed the checks first time: no invented values, and every source cited
+  exists.
+- The scope, traceability matrix, qualification table and notes were assembled by code.
+
+A reviewer still has work to do, and the generated document says where:
+
+- **SYS-SEC-003 (never command a drone) was declared not software.** That is wrong: a
+  design decision says the software opens serial ports read-only. The checks warn that
+  no requirement cites that decision.
+- **SYS-OPS-002 (no internet) was declared not software.** Debatable; flagged for
+  confirmation like every "not allocated".
+- **SW-OPS-001.2 gives the "no update while airborne" check to the gateway.** That check
+  belongs to the delivery layer, and the requirement misses the status interface. The
+  checks warn that IRS-STS-001 is cited by nothing.
+
+That is the intended split: the model drafts, the checks point a person at what to look
+at, and the person decides. G3's evals measure how often the draft is right.
+
+## Limits today
+
+- **Small projects only.** The model is shown every interface requirement with each
+  system requirement. That suits tens of requirements, not thousands; larger projects
+  need retrieval.
+- **The number check is not a check of meaning.** It catches invented values, not
+  statements that misread their sources. That is what review, and G3's evals, are for.
+- **Not yet recorded in S2.** Documents are versioned in git only, until G2.
