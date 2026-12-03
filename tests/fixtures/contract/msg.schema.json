@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "A reading",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ts"],
+  "properties": {
+    "ts": {"type": "string", "format": "date-time", "description": "When it was read."},
+    "value": {"anyOf": [{"type": "number", "minimum": 0}, {"type": "null"}]},
+    "unit": {"type": "string", "pattern": "^[a-z]+$"}
+  }
+}

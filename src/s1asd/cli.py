@@ -3,6 +3,9 @@
 s1asd extract PROJECT                  what the sources hold, without a model
 s1asd srs PROJECT --store DIR          draft the SRS and version it in DIR
 s1asd srs PROJECT --store DIR --fake   the same with a stand-in model (no Ollama)
+s1asd code PROJECT                     what the project's code holds, without a model
+s1asd sdd PROJECT --store DIR          draft the SDD from the latest SRS and the code, and version it
+s1asd icd PROJECT --store DIR          the ICD from the interfaces' contracts, the SDD and the code
 s1asd file PROJECT --store DIR         file the latest SRS into S2 as drafts (S.1asd's account)
 s1asd baseline PROJECT --store DIR     ask for its baseline, as a person (S2_TOKEN)
 s1asd apply-pack PACK                  apply a pack to S2 (S2_TOKEN of an ontology admin)
@@ -29,8 +32,11 @@ from s1aip.models import FakeBackend, ModelError, OllamaBackend
 from s1aip.prompts import PromptError, PromptStore
 from s1aip.trace import TraceLog
 
-from . import evals, ontology
+from . import evals, icd, ontology, sdd
+from .asking import Asker
+from .code import CodeError
 from .derive import Deriver
+from .design import load_design
 from .extract import extract
 from .file import FileError, Filer, latest, request_baseline
 from .project import ProjectError, load
@@ -46,6 +52,10 @@ def fake_reply(messages: list[dict]) -> str:
     """A stand-in model: allocates each system requirement as one software requirement,
     restating it, so the pipeline runs end to end with no model installed."""
     ask = json.loads(messages[1]["content"])
+    if "software_requirement" in ask:
+        return json.dumps(sdd.fake_reply(ask))
+    if "interface" in ask:
+        return json.dumps(icd.fake_reply(ask))
     req = ask["system_requirement"]
     text = req["text"]
     for subject in ("The system shall", "The gateway shall", "The platform shall"):
@@ -111,6 +121,121 @@ def cmd_srs(args: argparse.Namespace) -> int:
         print(f"  warning: {w}")
     state = "new version" if published.changed else "unchanged"
     print(f"  {published.tag} ({state}) at {Path(args.store) / project.id}, commit {published.commit[:12]}")
+    return 0 if c["passed"] else 2
+
+
+def cmd_code(args: argparse.Namespace) -> int:
+    project = load(args.project)
+    code = load_design(project).read_code()
+    state = f"{code.commit[:12]}{' (uncommitted changes)' if code.dirty else ''}" if code.commit else "no git"
+    print(f"{code.language} module {code.module} at {state}, source {code.sha256[:12]}")
+    for p in code.packages.values():
+        kind = "command" if p.command else "package"
+        print(f"  {p.path:40} {kind:7} {len(p.files):2} files {p.lines:5} lines  {p.summary[:70]}")
+        if p.imports:
+            print(f"  {'':40} uses {', '.join(p.imports)}")
+        for f in p.flags:
+            env = f" ${f.env}" if f.env else ""
+            print(f"  {'':40} -{f.name}{env} = {f.default!r}")
+    return 0
+
+
+def _design_template(args: argparse.Namespace, project, kind: str, contents: tuple[str, ...]):
+    path = args.template or ROOT / "templates" / f"{kind.lower()}.toml"
+    return load_template(path, project, kind, contents)
+
+
+def _version(args, project, kind: str, record: dict, md: str, message: str):
+    files = {f"{kind}.json": dumps(record), f"{kind}.md": md}
+    published = publish(args.store, project.id, kind, files, message)
+    state = "new version" if published.changed else "unchanged"
+    print(f"  {published.tag} ({state}) at {Path(args.store) / project.id}, commit {published.commit[:12]}")
+
+
+def _report(c: dict) -> None:
+    for e in c["errors"]:
+        print(f"  error: {e}")
+    for w in c["warnings"]:
+        print(f"  warning: {w}")
+
+
+def cmd_sdd(args: argparse.Namespace) -> int:
+    project = load(args.project)
+    code = load_design(project).read_code()
+    srs, srs_tag, srs_commit = latest(args.store, project.id)
+    srs_sha = sdd.sha256((Path(args.store) / project.id / "SRS.json").read_text(encoding="utf-8"))
+    template = _design_template(args, project, "SDD", sdd.CONTENTS)
+    asker = Asker(
+        _backend(args),
+        args.model,
+        PromptStore(args.prompts).resolve(args.prompt or "sdd-allocate"),
+        TraceLog(args.trace),
+        project.id,
+    )
+    print(
+        f"{project.name}: {len(srs['software_requirements'])} software requirements from {srs_tag}, "
+        f"{len(code.packages)} components at {code.commit[:12] or 'no git'}; model {asker.info.name}"
+    )
+    record = sdd.build(project, srs, srs_tag, srs_commit, srs_sha, code, asker, template)
+    c = record["checks"]
+    print(
+        f"  {c['allocated']} requirements placed in components, {c['unimplemented']} in none, "
+        f"{c['needs_review']} needing review"
+    )
+    _report(c)
+    g = record["generated_by"]
+    _version(
+        args,
+        project,
+        "SDD",
+        record,
+        sdd.render(record, project, template),
+        f"Generated from {srs_tag} ({srs_commit[:12]}) and {code.module} at {code.commit[:12] or 'no git'}"
+        f"{' with uncommitted changes' if code.dirty else ''} (source {code.sha256[:12]}).\n"
+        f"Model {g['model']['name']} ({g['model']['digest'][:12]}), prompt {g['prompt']['ref']}, "
+        f"template {g['template']['name']} ({g['template']['sha256'][:12]}), {g['tool']}.\n"
+        f"Checks: {len(c['errors'])} errors, {len(c['warnings'])} warnings.",
+    )
+    return 0 if c["passed"] else 2
+
+
+def cmd_icd(args: argparse.Namespace) -> int:
+    project = load(args.project)
+    design = load_design(project)
+    code = design.read_code()
+    srs, _, _ = latest(args.store, project.id)
+    record_sdd, sdd_tag, sdd_commit = latest(args.store, project.id, "SDD")
+    if record_sdd["inputs"]["code"]["sha256"] != code.sha256:
+        raise FileError(f"the code has changed since {sdd_tag} described it: run `s1asd sdd` first")
+    template = _design_template(args, project, "ICD", icd.CONTENTS)
+    asker = None
+    if not args.no_review:
+        prompt = PromptStore(args.prompts).resolve(args.prompt or "icd-review")
+        asker = Asker(_backend(args), args.model, prompt, TraceLog(args.trace), project.id)
+    print(f"{project.name}: {len(design.interfaces)} interfaces, from {sdd_tag}")
+    record = icd.build(project, design, srs, record_sdd, sdd_tag, sdd_commit, code, asker, template)
+    c = record["checks"]
+    print(
+        f"  {c['with_contract']} with a contract, {c['types_checked']} code types checked against it, "
+        f"{c['conflicts']} conflicts found"
+    )
+    _report(c)
+    g = record["generated_by"]
+    model = (
+        f"Model {g['model']['name']} ({g['model']['digest'][:12]}), prompt {g['prompt']['ref']}"
+        if "model" in g
+        else "No model"
+    )
+    _version(
+        args,
+        project,
+        "ICD",
+        record,
+        icd.render(record, project, template),
+        f"Generated from {sdd_tag} ({sdd_commit[:12]}) and the interfaces' contracts.\n"
+        f"{model}, template {g['template']['name']} ({g['template']['sha256'][:12]}), {g['tool']}.\n"
+        f"Checks: {len(c['errors'])} errors, {len(c['warnings'])} warnings.",
+    )
     return 0 if c["passed"] else 2
 
 
@@ -322,6 +447,31 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--prompt", default="srs-derive")
     p.set_defaults(func=cmd_srs)
 
+    p = sub.add_parser("code", help="list what the project's code holds")
+    p.add_argument("project", type=Path)
+    p.set_defaults(func=cmd_code)
+
+    for kind, func, helptext in (
+        ("sdd", cmd_sdd, "draft the SDD from the latest SRS and the code"),
+        ("icd", cmd_icd, "build the ICD from the contracts, the SDD and the code"),
+    ):
+        p = sub.add_parser(kind, help=helptext)
+        p.add_argument("project", type=Path)
+        p.add_argument("--store", type=Path, required=True)
+        p.add_argument("--model", default=os.environ.get("S1ASD_MODEL", DEFAULT_MODEL))
+        p.add_argument("--ollama", default=os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434"))
+        p.add_argument(
+            "--fake", action="store_true", help="a stand-in model, for tests and demos without Ollama"
+        )
+        p.add_argument("--template", type=Path)
+        p.add_argument("--prompts", type=Path, default=ROOT / "prompts")
+        p.add_argument("--prompt")
+        if kind == "icd":
+            p.add_argument(
+                "--no-review", action="store_true", help="no model: the contract tables and checks only"
+            )
+        p.set_defaults(func=func)
+
     def s2_args(p: argparse.ArgumentParser) -> None:
         p.add_argument("--api", default=os.environ.get("S2_API", "http://localhost:8000"))
         p.add_argument(
@@ -403,6 +553,8 @@ def main(argv: list[str] | None = None) -> int:
         FileError,
         ReviewError,
         evals.EvalError,
+        CodeError,
+        icd.ICDError,
     ) as e:
         print(f"s1asd: {e}", file=sys.stderr)
         return 1

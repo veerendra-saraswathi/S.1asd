@@ -11,7 +11,7 @@
     "ref": "srs-derive@1",
     "sha256": "3a6498075c1d41487758bf437a09ff1f1a981fad1307540de3ea0e9962ee7d48"
   },
-  "tooling_sha256": "c08b1aae22a1b9a0c900f986cc4a7c47eefb6be0ed5bbcbc8357e0d9b60c53cf",
+  "tooling_sha256": "6efbc03a14fa76bc2f1f252d4ce48c7b208cc86be1df21b6ae602efe264f028c",
   "inputs": [
     {
       "kind": "SYSRS",
@@ -43,7 +43,7 @@
       "allocated": true,
       "reason": "",
       "statements": [
-        "The software shall accept up to 200 photographs in a single inspection report upload, with each photograph not exceeding 25 MB."
+        "The software shall accept up to 200 photographs in an inspection report, each not exceeding 25 MB."
       ],
       "missing_citations": [],
       "missing_facts": [],

@@ -56,8 +56,8 @@ It is part of Samanvaya:
 
 ```bash
 make test        # unit tests: no model, no network
-make demo-fake   # the example SRS with a stand-in model, into var/docs-fake
-make demo        # the example SRS on a local model (ollama pull qwen2.5:7b)
+make demo-fake   # the example SRS, SDD and ICD with a stand-in model, into var/docs-fake
+make demo        # the same on a local model (ollama pull qwen2.5:7b)
 make evals       # grade the current prompt on every eval suite, on the local model
 make gate        # refuse a prompt, model or code that scores below the baseline
 ```
@@ -67,6 +67,9 @@ uv run s1asd extract examples/telemetry-gateway
 uv run s1asd srs examples/telemetry-gateway --store var/docs
 uv run s1asd trace verify
 ```
+
+The SDD and ICD of the example describe S1.a's gateway, so they need a checkout of
+[S1.a](https://github.com/veerendra-saraswathi/S1.a) beside this one.
 
 `examples/telemetry-gateway` is a worked example: the system requirements, interface
 requirements and design-review minutes for a drone's telemetry gateway. They follow
@@ -113,7 +116,7 @@ what fills each one. An organisation replaces it with its own.
 | G1 ✅ | SRS from SysRS, IRS and minutes, on a local model; checked, traced and versioned | The example's SRS is drafted on qwen2.5:7b: 13 requirements, each tracing to its sources, none with an invented value |
 | G2 ✅ | File the SRS in S2 as drafts, under S.1asd's own identity; a person asks for the baseline and a second approves | The example's SRS filed live: 32 records and 20 derivations, a second filing changes nothing, the baseline waits for a second person |
 | G3 ✅ | Evals: graded example projects, a human-review form and a release gate | A prompt change that loses coverage or invents a value is refused: two prompt versions refused live on qwen2.5:7b |
-| G4 | SDD and ICD, from the SRS, the interface requirements and the code | The SDD for S1.a's gateway names its real packages; the ICD matches its contract |
+| G4 ✅ | SDD and ICD, from the SRS, the interface requirements and the code | The SDD for S1.a's gateway names its 7 real packages, flags and dependencies; the ICD's tables come from its contract and its types are held to it |
 | G5 | STP and STR, from the SRS and real test results | A test report names each requirement's verdict from a real test run |
 | G6 | Agents through the cycle: implement from the design, build, test and fix in an offline CI loop | A requirement change flows to code, tests and an STR, with each step proposed for approval |
 
@@ -232,6 +235,114 @@ attempt (a larger model, or one call to allocate and a second to write).
 v1 is the starting baseline, accepted when the evals were built. Whether to keep it is
 the reviewer's decision.
 
+## Design documents: SDD and ICD
+
+```bash
+uv run s1asd code examples/telemetry-gateway                 # what the code holds, no model
+uv run s1asd sdd examples/telemetry-gateway --store var/docs # from the latest SRS and the code
+uv run s1asd icd examples/telemetry-gateway --store var/docs # from the contracts, the SDD and the code
+```
+
+A project names its code and its interfaces in `project.toml`:
+
+```toml
+[code]
+root = "../../../S1.a/gateways"        # a Go module, read as source: nothing is built or run
+include = ["mavlink-gateway", "internal"]
+
+[[interface]]
+id = "telemetry-out"
+irs = ["IRS-PLT-001", "IRS-PLT-002"]
+contract = "../../../S1.a/contracts/telemetry/v1"   # JSON Schemas and conformance cases
+[interface.types]
+"internal/s2.Message" = "message.schema.json"      # the code type that carries it
+```
+
+**The code is read, not guessed.** `s1asd code` reads Go source with the standard library.
+For each package it records:
+
+- its doc comment, the files and lines, and the packages it imports;
+- its exported names;
+- every command-line flag, with its default and environment variable;
+- its structs' JSON fields.
+
+Nothing is inferred. The SDD's architecture, component descriptions (each package's own
+doc comment), configuration table and dependencies all come from these facts.
+
+**The SDD.** The model is asked one question per software requirement: which components
+implement it, and how, from their documentation. Its answer is checked:
+
+- every component it names exists;
+- it names at least one, or says why none does;
+- its rationale states no number the requirement or those components do not.
+
+A requirement placed in no component, and a component that implements no requirement,
+are both reported.
+
+**The ICD is assembled by code.** For each interface:
+
+- its requirements;
+- the software requirements and components that realise it, through the SRS and the
+  SDD;
+- every JSON Schema in its contract, as a table of fields, types and rules;
+- the conformance cases, counted;
+- every contract file's SHA-256.
+
+Each code type named for the contract is held to its schema field by field. A field the
+schema refuses, a field the type cannot carry, or a required field the type may leave
+out is an error.
+
+Two checks look for a requirement that disagrees with what was built:
+
+- **By code.** A topic or path a requirement names must appear in the contract or the
+  code.
+- **By the model.** It lists contradictions between requirements, contract and code.
+  Each finding must quote both sides word for word, or it is discarded.
+
+A finding is a warning for a person: the requirement may be wrong, or the code.
+
+The ICD is drawn from an SDD of the same code. If the code changed since the SDD, `icd`
+refuses until the SDD is drawn again.
+
+### First run on S1.a's gateway (qwen2.5:7b, 2026-12-03)
+
+**SDD.** 13 software requirements, 7 components (1,762 lines), all 13 flags. Every answer
+passed its checks first time.
+
+- Most placements are right: the clock for timestamps, telemetry for buffering, mqtt for
+  TLS, s2 for the contract.
+- Some need a reviewer. The input package, which reads MAVLink over UDP, TCP and serial,
+  was given no requirement; the checks report it. The clock was given some operations
+  requirements it has nothing to do with.
+
+**ICD.** The contract's message and topic schemas came out as tables, with 13 topic and
+55 message conformance cases counted. The gateway's `Message` and `Position` types match
+their schemas field for field.
+
+The example's interface requirements were written by hand, and they disagree with the
+gateway in two places. Both were found:
+
+- **The topic.** IRS-PLT-001 names `telemetry/v1/{tenant}/{vehicle}`; the gateway
+  publishes on `s2/v1/{tenant_id}/{ObjectType}/{object_pk}/telemetry`. Found by the code
+  check.
+- **The QoS.** IRS-PLT-001 says QoS 1; the mqtt package says "It publishes at QoS 0
+  only". Found by the model, with both quotes.
+
+The model also reported three conflicts that are not conflicts:
+
+- two where the code's documentation merely does not mention something (MAVLink 1 and
+  2; SYSTEM_TIME);
+- one it misread (it said the status goes over MQTT, quoting a flag that serves
+  `GET /vehicles`).
+
+Its quotes were real, so they passed the check. They cost a reviewer a minute each. A
+missed conflict would cost more; for now the review is tuned to report too much rather
+than too little.
+
+On a laptop the design questions are slow. Each shows the model every component's
+documentation, so it runs with an 8,192-token context: about 2 minutes a question on the
+CPU, and 30 minutes for the SDD.
+
 ## Filing in S2
 
 ```bash
@@ -294,5 +405,8 @@ Live, 2026-12-03, filing the qwen2.5:7b SRS:
 - **Drone types.** Filing uses S1.a's drone-engineering `Requirement` and
   `EngineeringDocument`. Nothing in them is drone-specific, but an organisation without
   that pack needs them; they belong in a generic pack.
+- **Go only.** The code reader reads Go. Another language needs its own reader of the
+  same facts.
+- **The SDD and ICD are not filed in S2 yet,** and have no evals. The SRS has both.
 - **Small actions, many calls.** S2 has no action that files a set of records at once,
   so a document of N requirements takes about 2N calls.

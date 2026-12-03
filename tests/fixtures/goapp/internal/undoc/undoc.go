@@ -1,0 +1,3 @@
+package undoc
+
+func Helper() {}

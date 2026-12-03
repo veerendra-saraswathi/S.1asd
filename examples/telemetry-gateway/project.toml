@@ -22,3 +22,31 @@ mom = ["mom-2026-11-20.md"]
 TLM = "Telemetry"
 SEC = "Security"
 OPS = "Operations"
+
+# The code the design documents describe: S1.a's MAVLink gateway, in a checkout of S1.a
+# beside this repository. Paths are relative to this file.
+[code]
+root = "../../../S1.a/gateways"
+include = ["mavlink-gateway", "internal"]
+exclude = ["internal/s2/s2test"]   # a test helper
+
+# The external interfaces the ICD describes. `contract` is a directory of JSON Schemas a
+# producer and consumer both hold to; `types` names the code's types that carry them.
+[[interface]]
+id = "telemetry-out"
+name = "Telemetry to the data platform"
+irs = ["IRS-PLT-001", "IRS-PLT-002"]
+contract = "../../../S1.a/contracts/telemetry/v1"
+[interface.types]
+"internal/s2.Message" = "message.schema.json"
+"internal/s2.Position" = "message.schema.json#/$defs/position"
+
+[[interface]]
+id = "mavlink-in"
+name = "MAVLink from the drone"
+irs = ["IRS-MAV-001", "IRS-MAV-002"]
+
+[[interface]]
+id = "vehicle-status"
+name = "Vehicle status"
+irs = ["IRS-STS-001"]

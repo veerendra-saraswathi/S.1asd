@@ -1,8 +1,9 @@
 # S.1asd: engineering documents from requirements, drafted by a local model and traced.
 #
 #   make test        unit tests (no model, no network)
-#   make demo-fake   the example SRS with a stand-in model, into var/docs
-#   make demo        the example SRS on a local model (Ollama; MODEL=qwen2.5:7b by default)
+#   make demo-fake   the example SRS, SDD and ICD with a stand-in model, into var/docs-fake
+#                    (the SDD and ICD read S1.a's gateway: a checkout of S1.a beside this one)
+#   make demo        the same on a local model (Ollama; MODEL=qwen2.5:7b by default)
 #   make lint        ruff
 #   make evals       grade the current prompt on a local model, on every suite (evals/results)
 #   make gate        refuse a prompt, model or code that scores below the baseline
@@ -22,9 +23,13 @@ test:
 
 demo-fake:
 	uv run s1asd srs $(EXAMPLE) --fake --store $(STORE)-fake
+	uv run s1asd sdd $(EXAMPLE) --fake --store $(STORE)-fake
+	uv run s1asd icd $(EXAMPLE) --fake --store $(STORE)-fake
 
 demo:
 	uv run s1asd srs $(EXAMPLE) --model $(MODEL) --store $(STORE)
+	uv run s1asd sdd $(EXAMPLE) --model $(MODEL) --store $(STORE)
+	uv run s1asd icd $(EXAMPLE) --model $(MODEL) --store $(STORE)
 
 trace:
 	uv run s1asd trace verify

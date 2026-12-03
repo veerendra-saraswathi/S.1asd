@@ -11,7 +11,7 @@
     "ref": "srs-derive@1",
     "sha256": "3a6498075c1d41487758bf437a09ff1f1a981fad1307540de3ea0e9962ee7d48"
   },
-  "tooling_sha256": "c08b1aae22a1b9a0c900f986cc4a7c47eefb6be0ed5bbcbc8357e0d9b60c53cf",
+  "tooling_sha256": "6efbc03a14fa76bc2f1f252d4ce48c7b208cc86be1df21b6ae602efe264f028c",
   "inputs": [
     {
       "kind": "SYSRS",
@@ -72,7 +72,7 @@
       "reason": "",
       "statements": [
         "The software shall timestamp each sample with the drone's own clock.",
-        "The software shall record which clock source was used for each sample, either the drone's own clock or an estimated value."
+        "The software shall record which clock was used for timestamping each sample, either from the SYSTEM_TIME message or an estimated value based on boot time."
       ],
       "missing_citations": [],
       "missing_facts": [],
@@ -112,8 +112,8 @@
       "allocated": true,
       "reason": "",
       "statements": [
-        "The software shall decode MAVLink messages and publish them in a tenant-specific MQTT topic.",
-        "The software shall ensure that telemetry data from different companies is kept separate by tenant."
+        "The software shall ensure that telemetry data from different operating companies are published to distinct MQTT topics based on their tenant IDs.",
+        "The software shall implement the logic to filter and separate telemetry data from different companies before publishing it."
       ],
       "missing_citations": [],
       "missing_facts": [],
@@ -141,7 +141,8 @@
       "allocated": true,
       "reason": "",
       "statements": [
-        "The software shall monitor the status of each drone and report whether it is armed, so that no software update starts while a drone is in flight."
+        "The software shall monitor the armed status of each drone and report it to the gateway for telemetry transmission.",
+        "The software shall ensure that no software update starts while a drone is in flight by checking the armed status before initiating an update process."
       ],
       "missing_citations": [
         "IRS-STS-001"

@@ -1,0 +1,26 @@
+# The ICD template.
+#
+#   project.<key>     text a person wrote in project.toml's [project]
+#   references        the SRS, SDD and code revisions, and every contract file's SHA-256
+#   interfaces        each interface: requirements, contract tables, code types, conflicts
+#   checks            what was checked, and what a person must still review
+
+[document]
+kind = "ICD"
+title = "Interface Control Document"
+
+[[section]]
+title = "Scope"
+content = "project.scope"
+
+[[section]]
+title = "Referenced documents"
+content = "references"
+
+[[section]]
+title = "Interfaces"
+content = "interfaces"
+
+[[section]]
+title = "Generation checks"
+content = "checks"

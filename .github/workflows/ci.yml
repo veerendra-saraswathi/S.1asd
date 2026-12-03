@@ -17,6 +17,8 @@ jobs:
       - run: uv python install 3.13
       - run: git config --global user.name ci && git config --global user.email ci@example.invalid
       - run: make test
+      # The example's SDD and ICD describe S1.a's gateway, read from a checkout beside this one.
+      - run: git clone --depth 1 https://github.com/veerendra-saraswathi/S1.a ../S1.a
       - run: make demo-fake
       - run: make lint
       # The prompt, model and code are graded on a local model before they are committed;

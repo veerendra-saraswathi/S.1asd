@@ -1,0 +1,41 @@
+# The SDD template: the document's sections, in order, and where each one's content comes from.
+#
+#   project.<key>     text a person wrote in project.toml's [project]
+#   references        the SRS version and the code revision it was drawn from
+#   architecture      the components, their sizes, purposes and dependencies
+#   components        each component's own documentation, exports and the requirements it implements
+#   configuration     every command-line flag, its default and environment variable
+#   traceability      software requirement to components, and back
+#   checks            what was checked, and what a person must still review
+
+[document]
+kind = "SDD"
+title = "Software Design Description"
+
+[[section]]
+title = "Scope"
+content = "project.scope"
+
+[[section]]
+title = "Referenced documents"
+content = "references"
+
+[[section]]
+title = "Architecture"
+content = "architecture"
+
+[[section]]
+title = "Detailed design"
+content = "components"
+
+[[section]]
+title = "Configuration"
+content = "configuration"
+
+[[section]]
+title = "Requirements traceability"
+content = "traceability"
+
+[[section]]
+title = "Generation checks"
+content = "checks"

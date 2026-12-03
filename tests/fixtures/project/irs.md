@@ -1,0 +1,2 @@
+- IRS-OUT-001: The reader shall send each reading as JSON on topic data/{device} at QoS 1.
+- IRS-STS-001: The reader shall answer HTTP GET /status.

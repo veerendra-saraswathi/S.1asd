@@ -1,0 +1,25 @@
+[project]
+id = "reader"
+name = "Reader"
+scope = "The reader's software."
+
+[sources]
+sysrs = ["sysrs.md"]
+irs = ["irs.md"]
+
+[code]
+root = "../goapp"
+exclude = ["internal/undoc"]
+
+[[interface]]
+id = "readings-out"
+name = "Readings out"
+irs = ["IRS-OUT-001"]
+contract = "../contract"
+[interface.types]
+"internal/wire.Reading" = "msg.schema.json"
+
+[[interface]]
+id = "status"
+name = "Status"
+irs = ["IRS-STS-001"]

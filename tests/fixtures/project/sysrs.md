@@ -1,0 +1,2 @@
+- SYS-RD-001: The system shall send each reading on, at most 20 a second.
+- SYS-RD-002: The system shall never write to the device.

@@ -40,7 +40,9 @@ class Template:
     sections: tuple[tuple[str, str], ...]  # (title, content)
 
 
-def load_template(path: Path, project: Project) -> Template:
+def load_template(
+    path: Path, project: Project, kind: str = "SRS", contents: tuple[str, ...] = CONTENTS
+) -> Template:
     raw = path.read_bytes()
     try:
         data = tomllib.loads(raw.decode("utf-8"))
@@ -57,12 +59,12 @@ def load_template(path: Path, project: Project) -> Template:
                 raise TemplateError(
                     f"{path}: section {title!r} wants {content}, which project.toml does not set"
                 )
-        elif content not in CONTENTS:
+        elif content not in contents:
             raise TemplateError(f"{path}: section {title!r}: unknown content {content!r}")
         sections.append((title, content))
-    if doc.get("kind") != "SRS" or not sections:
-        raise TemplateError(f'{path}: needs [document] kind = "SRS" and at least one [[section]]')
-    return Template(path, hashlib.sha256(raw).hexdigest(), "SRS", doc.get("title", "SRS"), tuple(sections))
+    if doc.get("kind") != kind or not sections:
+        raise TemplateError(f'{path}: needs [document] kind = "{kind}" and at least one [[section]]')
+    return Template(path, hashlib.sha256(raw).hexdigest(), kind, doc.get("title", kind), tuple(sections))
 
 
 def build(project: Project, ex: Extraction, deriver: Deriver, template: Template) -> dict:

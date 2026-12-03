@@ -71,24 +71,24 @@ def key(action: str, params: dict) -> str:
     return f"s1asd:{action}:{digest}"
 
 
-def latest(store: Path, project: str) -> tuple[dict, str, str]:
-    """The SRS record in the store, with the tag and commit of its latest version."""
-    path = store / project / "SRS.json"
+def latest(store: Path, project: str, kind: str = "SRS") -> tuple[dict, str, str]:
+    """A document's record in the store, with the tag and commit of its latest version."""
+    path = store / project / f"{kind}.json"
     if not path.is_file():
-        raise FileError(f"no SRS for {project} in {store}: run `s1asd srs` first")
+        raise FileError(f"no {kind} for {project} in {store}: run `s1asd {kind.lower()}` first")
     tags = subprocess.run(
-        ["git", "-C", str(store), "tag", "--list", f"SRS-{project}-v*", "--sort=-version:refname"],
+        ["git", "-C", str(store), "tag", "--list", f"{kind}-{project}-v*", "--sort=-version:refname"],
         check=False,
         capture_output=True,
         text=True,
     ).stdout.split()
     if not tags:
-        raise FileError(f"{store} holds no SRS-{project}-v* tag")
+        raise FileError(f"{store} holds no {kind}-{project}-v* tag")
     commit = subprocess.run(
         ["git", "-C", str(store), "rev-list", "-n", "1", tags[0]], check=True, capture_output=True, text=True
     ).stdout.strip()
     committed = subprocess.run(
-        ["git", "-C", str(store), "show", f"{tags[0]}:{project}/SRS.json"],
+        ["git", "-C", str(store), "show", f"{tags[0]}:{project}/{kind}.json"],
         check=True,
         capture_output=True,
         text=True,
