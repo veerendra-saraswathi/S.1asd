@@ -1,0 +1,41 @@
+# The STR template.
+#
+#   project.<key>     text a person wrote in project.toml's [project]
+#   references        the STP, the code revision, the run and the hash of its results
+#   summary           tests run, passed, failed, skipped; requirements by verdict
+#   verdicts          each software requirement's verdict, and the tests behind it
+#   failures          each failed test's output
+#   untraced          tests that ran but verify no requirement
+#   checks            what a person must still look at
+
+[document]
+kind = "STR"
+title = "Software Test Report"
+
+[[section]]
+title = "Scope"
+content = "project.scope"
+
+[[section]]
+title = "Referenced documents"
+content = "references"
+
+[[section]]
+title = "Summary"
+content = "summary"
+
+[[section]]
+title = "Verdicts"
+content = "verdicts"
+
+[[section]]
+title = "Failures"
+content = "failures"
+
+[[section]]
+title = "Tests tracing to no requirement"
+content = "untraced"
+
+[[section]]
+title = "Notes for the reviewer"
+content = "checks"

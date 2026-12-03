@@ -77,6 +77,20 @@ class Package:
 
 
 @dataclass
+class Test:
+    name: str  # TestSomething
+    package: str  # the package directory, as in Code.packages
+    file: str
+    line: int
+    doc: str  # the comment above it, if any
+    body: str = ""  # its source, up to BODY_LINES lines: what it really checks
+
+    @property
+    def id(self) -> str:
+        return f"{self.package}.{self.name}"
+
+
+@dataclass
 class Code:
     root: Path
     language: str
@@ -85,6 +99,8 @@ class Code:
     dirty: bool
     sha256: str  # of every file read, with its path
     packages: dict[str, Package]
+    tests: list[Test] = field(default_factory=list)
+    tests_sha256: str = ""  # of every test file read
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -224,6 +240,42 @@ def _structs(src: str) -> list[Struct]:
     return out
 
 
+_TEST_FUNC = re.compile(r"^func\s+(Test[A-Z0-9_]\w*)\s*\(\s*\w+\s+\*testing\.T\s*\)", re.MULTILINE)
+
+
+BODY_LINES = 60
+
+
+def _body(src: str, start: int) -> str:
+    end = src.find("\n}", start)
+    lines = src[start : end + 2 if end >= 0 else len(src)].split("\n")
+    if len(lines) > BODY_LINES:
+        lines = [*lines[:BODY_LINES], f"\t// ... {len(lines) - BODY_LINES} more lines"]
+    return "\n".join(lines)
+
+
+def _tests(src: str, package: str, file: str) -> list[Test]:
+    out = []
+    for m in _TEST_FUNC.finditer(src):
+        before = src[: m.start()].rstrip("\n").split("\n")
+        doc: list[str] = []
+        for line in reversed(before):
+            if not line.startswith("//"):
+                break
+            doc.append(line[2:].removeprefix(" "))
+        out.append(
+            Test(
+                m.group(1),
+                package,
+                file,
+                src[: m.start()].count("\n") + 1,
+                " ".join(reversed(doc)).strip(),
+                _body(src, m.start()),
+            )
+        )
+    return out
+
+
 def _git(root: Path, *args: str) -> str | None:
     done = subprocess.run(["git", "-C", str(root), *args], check=False, capture_output=True, text=True)
     return done.stdout.strip() if done.returncode == 0 else None
@@ -247,13 +299,17 @@ def read_go(root: Path, include: list[str] | None = None, exclude: list[str] | N
     module = m.group(1)
     include, exclude = include or [], exclude or []
     by_dir: dict[str, list[Path]] = {}
+    test_files: list[Path] = []
     for f in sorted(root.rglob("*.go")):
         rel = f.relative_to(root)
-        if f.name.endswith("_test.go") or {"testdata", "vendor"} & set(rel.parts[:-1]):
+        if {"testdata", "vendor"} & set(rel.parts[:-1]) or not _wanted(
+            rel.parent.as_posix(), include, exclude
+        ):
             continue
-        d = rel.parent.as_posix()
-        if _wanted(d, include, exclude):
-            by_dir.setdefault(d, []).append(f)
+        if f.name.endswith("_test.go"):
+            test_files.append(f)
+        else:
+            by_dir.setdefault(rel.parent.as_posix(), []).append(f)
     if not by_dir:
         raise CodeError(f"{root}: no Go packages match include {include} and exclude {exclude}")
     h = hashlib.sha256()
@@ -287,6 +343,13 @@ def read_go(root: Path, include: list[str] | None = None, exclude: list[str] | N
             flags=flags,
             structs=structs,
         )
+    th = hashlib.sha256()
+    tests: list[Test] = []
+    for f in test_files:
+        raw = f.read_bytes()
+        rel = f.relative_to(root)
+        th.update(rel.as_posix().encode() + b"\0" + raw + b"\0")
+        tests += _tests(raw.decode("utf-8", errors="replace"), rel.parent.as_posix(), f.name)
     commit = _git(root, "rev-parse", "HEAD") or ""
     dirty = bool(commit and _git(root, "status", "--porcelain", "--", "."))
-    return Code(root, "go", module, commit, dirty, h.hexdigest(), packages)
+    return Code(root, "go", module, commit, dirty, h.hexdigest(), packages, tests, th.hexdigest())

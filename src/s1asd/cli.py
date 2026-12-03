@@ -6,6 +6,8 @@ s1asd srs PROJECT --store DIR --fake   the same with a stand-in model (no Ollama
 s1asd code PROJECT                     what the project's code holds, without a model
 s1asd sdd PROJECT --store DIR          draft the SDD from the latest SRS and the code, and version it
 s1asd icd PROJECT --store DIR          the ICD from the interfaces' contracts, the SDD and the code
+s1asd stp PROJECT --store DIR          the test plan: which of the code's tests verify each requirement
+s1asd str PROJECT --store DIR          the test report: run the tests, a verdict for each requirement
 s1asd file PROJECT --store DIR         file the latest SRS into S2 as drafts (S.1asd's account)
 s1asd baseline PROJECT --store DIR     ask for its baseline, as a person (S2_TOKEN)
 s1asd apply-pack PACK                  apply a pack to S2 (S2_TOKEN of an ontology admin)
@@ -32,7 +34,7 @@ from s1aip.models import FakeBackend, ModelError, OllamaBackend
 from s1aip.prompts import PromptError, PromptStore
 from s1aip.trace import TraceLog
 
-from . import evals, icd, ontology, sdd
+from . import evals, icd, ontology, sdd, verification
 from .asking import Asker
 from .code import CodeError
 from .derive import Deriver
@@ -54,6 +56,8 @@ def fake_reply(messages: list[dict]) -> str:
     ask = json.loads(messages[1]["content"])
     if "software_requirement" in ask:
         return json.dumps(sdd.fake_reply(ask))
+    if "requirement_to_verify" in ask or "test_check" in ask:
+        return json.dumps(verification.fake_reply(ask))
     if "interface" in ask or "pair" in ask:
         return json.dumps(icd.fake_reply(ask))
     req = ask["system_requirement"]
@@ -238,6 +242,92 @@ def cmd_icd(args: argparse.Namespace) -> int:
         f"Checks: {len(c['errors'])} errors, {len(c['warnings'])} warnings.",
     )
     return 0 if c["passed"] else 2
+
+
+def _same_code(record: dict, tag: str, code, tests: bool = False) -> None:
+    have = record["inputs"]["code"]
+    if have["sha256"] != code.sha256 or (tests and have.get("tests_sha256") != code.tests_sha256):
+        raise FileError(f"the code has changed since {tag} was drawn: draw it again first")
+
+
+def cmd_stp(args: argparse.Namespace) -> int:
+    project = load(args.project)
+    code = load_design(project).read_code()
+    srs, srs_tag, srs_commit = latest(args.store, project.id)
+    record_sdd, sdd_tag, sdd_commit = latest(args.store, project.id, "SDD")
+    _same_code(record_sdd, sdd_tag, code)
+    template = _design_template(args, project, "STP", verification.STP_CONTENTS)
+    store, backend, log = PromptStore(args.prompts), _backend(args), TraceLog(args.trace)
+    asker = Asker(backend, args.model, store.resolve(args.prompt or "stp-plan"), log, project.id)
+    confirmer = Asker(backend, args.model, store.resolve("stp-confirm"), log, project.id)
+    print(
+        f"{project.name}: {len(srs['software_requirements'])} software requirements, "
+        f"{len(code.tests)} tests in the code; model {asker.info.name}"
+    )
+    record = verification.build_plan(
+        project,
+        srs,
+        (srs_tag, srs_commit),
+        record_sdd,
+        (sdd_tag, sdd_commit),
+        code,
+        asker,
+        template,
+        confirmer,
+    )
+    c = record["checks"]
+    print(
+        f"  {c['by_test']} requirements with tests, {c['untested']} with none, {c['by_person']} by a person, "
+        f"{c['needs_review']} needing review; {c['dropped']} tests dropped on reading their source"
+    )
+    _report(c)
+    g = record["generated_by"]
+    _version(
+        args,
+        project,
+        "STP",
+        record,
+        verification.render_plan(record, project, template),
+        f"Generated from {srs_tag}, {sdd_tag} and the tests at {code.commit[:12] or 'no git'} "
+        f"(tests {code.tests_sha256[:12]}).\n"
+        f"Model {g['model']['name']} ({g['model']['digest'][:12]}), prompt {g['prompt']['ref']}, {g['tool']}.\n"
+        f"Checks: {len(c['errors'])} errors, {len(c['warnings'])} warnings.",
+    )
+    return 0 if c["passed"] else 2
+
+
+def cmd_str(args: argparse.Namespace) -> int:
+    project = load(args.project)
+    design = load_design(project)
+    code = design.read_code()
+    stp, stp_tag, stp_commit = latest(args.store, project.id, "STP")
+    _same_code(stp, stp_tag, code, tests=True)
+    template = _design_template(args, project, "STR", verification.STR_CONTENTS)
+    if args.results:
+        output, run = verification.read_results(args.results)
+        print(f"{project.name}: results from {args.results}")
+    else:
+        print(f"{project.name}: running the tests ...", flush=True)
+        output, run = verification.run_go_test(code, design.include)
+    record = verification.build_report(project, stp, (stp_tag, stp_commit), code, output, run, template)
+    c = record["checks"]
+    v = c["verdicts"]
+    print(
+        f"  {c['tests_run']} tests: {c['passed_tests']} passed, {c['failed_tests']} failed, "
+        f"{c['skipped_tests']} skipped"
+    )
+    print("  " + ", ".join(f"{k} {n}" for k, n in v.items()))
+    _report(c)
+    _version(
+        args,
+        project,
+        "STR",
+        record,
+        verification.render_report(record, project, template),
+        f"Test report for {stp_tag}: {', '.join(f'{k} {n}' for k, n in v.items())}.\n"
+        f"{run.get('command') or run.get('file')}, results {record['inputs']['run']['results_sha256'][:12]}.",
+    )
+    return 0 if c["passed"] and not v["FAILED"] and not v["NOT_RUN"] else 2
 
 
 def _post(url: str, data: bytes, headers: dict[str, str]) -> dict:
@@ -455,6 +545,8 @@ def main(argv: list[str] | None = None) -> int:
     for kind, func, helptext in (
         ("sdd", cmd_sdd, "draft the SDD from the latest SRS and the code"),
         ("icd", cmd_icd, "build the ICD from the contracts, the SDD and the code"),
+        ("stp", cmd_stp, "draft the test plan from the SRS, the SDD and the code's tests"),
+        ("str", cmd_str, "run the tests and report a verdict for each requirement"),
     ):
         p = sub.add_parser(kind, help=helptext)
         p.add_argument("project", type=Path)
@@ -470,6 +562,10 @@ def main(argv: list[str] | None = None) -> int:
         if kind == "icd":
             p.add_argument(
                 "--no-review", action="store_true", help="no model: the contract tables and checks only"
+            )
+        if kind == "str":
+            p.add_argument(
+                "--results", type=Path, help="read `go test -json` output instead of running the tests"
             )
         p.set_defaults(func=func)
 
@@ -556,6 +652,7 @@ def main(argv: list[str] | None = None) -> int:
         evals.EvalError,
         CodeError,
         icd.ICDError,
+        verification.RunError,
     ) as e:
         print(f"s1asd: {e}", file=sys.stderr)
         return 1

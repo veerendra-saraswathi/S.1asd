@@ -117,7 +117,7 @@ what fills each one. An organisation replaces it with its own.
 | G2 ✅ | File the SRS in S2 as drafts, under S.1asd's own identity; a person asks for the baseline and a second approves | The example's SRS filed live: 32 records and 20 derivations, a second filing changes nothing, the baseline waits for a second person |
 | G3 ✅ | Evals: graded example projects, a human-review form and a release gate | A prompt change that loses coverage or invents a value is refused: two prompt versions refused live on qwen2.5:7b |
 | G4 ✅ | SDD and ICD, from the SRS, the interface requirements and the code | The SDD for S1.a's gateway names its 7 real packages, flags and dependencies; the ICD's tables come from its contract and its types are held to it |
-| G5 | STP and STR, from the SRS and real test results | A test report names each requirement's verdict from a real test run |
+| G5 ✅ | STP and STR, from the SRS and real test results | A test report names each requirement's verdict from a real test run |
 | G6 | Agents through the cycle: implement from the design, build, test and fix in an offline CI loop | A requirement change flows to code, tests and an STR, with each step proposed for approval |
 
 ## First run on a local model
@@ -355,6 +355,82 @@ On a laptop the design questions are slow. Each shows the model every component'
 documentation, so it runs with an 8,192-token context: about 2 minutes a question on the
 CPU, and 30 minutes for the SDD.
 
+## Test plan and test report: STP and STR
+
+```bash
+uv run s1asd stp examples/telemetry-gateway --store var/docs   # which tests verify each requirement
+uv run s1asd str examples/telemetry-gateway --store var/docs   # run them: a verdict for each requirement
+uv run s1asd str ... --results go-test.json                      # or read a run's `go test -json` output
+```
+
+**The plan.** The code reader also reads the tests: each `TestXxx` function, with its
+package, file, line, doc comment and source.
+
+For each software requirement verified by Test, the model is shown the requirement, the
+components the SDD placed it in, and every test by name and comment. It names the tests
+that verify it, and its answer is checked: the tests exist, and the rationale states no
+invented number.
+
+Then comes a second look. For each test it chose, the model reads the test's **source**
+and says how much of the requirement its assertions check: all, part or none. For "all"
+or "part" it must quote the assertion that does the checking, and code checks that the
+line is in the test. A test it judges to check none of it is dropped, and the plan lists
+it with the reason. A requirement left with no test is reported as untested.
+
+A requirement verified by Analysis, Inspection or Demonstration is left to a person.
+
+**The report** uses no model. It runs `go test -json` (or reads a run's output) and gives
+each requirement a verdict:
+
+| Verdict | When |
+|---|---|
+| VERIFIED | every test the plan names for it passed, and one checks all of it |
+| PARTLY_VERIFIED | they passed, but each checks only part of it |
+| FAILED | one of them failed |
+| NOT_RUN | one of them was skipped, or missing from the run |
+| NOT_TESTED | the plan names no test for it |
+| BY_PERSON | verified by Analysis, Inspection or Demonstration |
+
+The report names:
+
+- the plan;
+- the code revision;
+- the Go toolchain and host;
+- when the run started and finished;
+- the hash of the results.
+
+Each failed test's output is quoted, and tests that verify no requirement are listed.
+The report refuses to run when the code or its tests changed since the plan was drawn.
+`str` exits non-zero when a requirement failed, so CI can use it.
+
+### First run on S1.a's gateway (qwen2.5:7b, 2026-12-03)
+
+The gateway has 37 tests, and all 37 passed in a real run (8 seconds). Of the SRS's 13
+software requirements, 7 are verified by Analysis, Inspection or Demonstration, so a
+person verifies them. The other 6 went to the plan, which was tried three ways:
+
+| Second look | VERIFIED | PARTLY_VERIFIED | NOT_TESTED | What went wrong |
+|---|---|---|---|---|
+| none: test names only | 6 | — | 0 | two VERIFIED that no test checks (the 500 ms latency; dropping the oldest sample) |
+| yes or no, reading the source | 0 | — | 6 | dropped a test that plainly checks the clock source |
+| all, part or none, quoting the assertion | 0 | 6 | 0 | "part" for every test, the two above included |
+
+Every quoted assertion was a real line of its test, such as
+`m.Metrics["clock_source"] != "gnss"`. But a 7B model cannot reliably judge whether a
+test is enough to verify a requirement.
+
+The third way is the one kept, because it is the safe one:
+
+- it never says VERIFIED on the model's word;
+- every PARTLY_VERIFIED verdict shows its evidence, for a person to judge.
+
+That is where the judgement belongs anyway. A test plan is reviewed and approved before
+its verdicts count. Once a person approves the plan, the report's verdicts follow from it
+mechanically.
+
+The run also shows what the gateway does not test: no test checks the 500 ms latency or
+the 60-second buffer, and 31 of its 37 tests trace to no software requirement.
+
 ## Filing in S2
 
 ```bash
@@ -419,6 +495,10 @@ Live, 2026-12-03, filing the qwen2.5:7b SRS:
   that pack needs them; they belong in a generic pack.
 - **Go only.** The code reader reads Go. Another language needs its own reader of the
   same facts.
-- **The SDD and ICD are not filed in S2 yet,** and have no evals. The SRS has both.
+- **The SDD, ICD, STP and STR are not filed in S2 yet,** and have no evals. The SRS has
+  both.
+- **A test's name is not its purpose.** The plan's second look reads each test's source,
+  but a small model can still be wrong. A VERIFIED verdict is only as good as the plan
+  behind it, and the plan is a draft for a person to review.
 - **Small actions, many calls.** S2 has no action that files a set of records at once,
   so a document of N requirements takes about 2N calls.

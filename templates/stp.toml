@@ -1,0 +1,36 @@
+# The STP template.
+#
+#   project.<key>     text a person wrote in project.toml's [project]
+#   references        the SRS, SDD and code revisions, with the tests' hash
+#   inventory         the tests in the code, by package
+#   plan              each software requirement and the tests that verify it, or who does
+#   traceability      requirement, method and tests in one table
+#   checks            what was checked, and what a person must still review
+
+[document]
+kind = "STP"
+title = "Software Test Plan"
+
+[[section]]
+title = "Scope"
+content = "project.scope"
+
+[[section]]
+title = "Referenced documents"
+content = "references"
+
+[[section]]
+title = "Test inventory"
+content = "inventory"
+
+[[section]]
+title = "Tests by requirement"
+content = "plan"
+
+[[section]]
+title = "Requirements traceability"
+content = "traceability"
+
+[[section]]
+title = "Generation checks"
+content = "checks"

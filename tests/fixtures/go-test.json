@@ -1,0 +1,12 @@
+{"Action":"start","Package":"example.com/goapp/cmd/app"}
+{"Action":"run","Package":"example.com/goapp/cmd/app","Test":"TestRateIsAtMost20"}
+{"Action":"skip","Package":"example.com/goapp/cmd/app","Test":"TestRateIsAtMost20","Elapsed":0}
+{"Action":"pass","Package":"example.com/goapp/cmd/app","Elapsed":0.1}
+{"Action":"run","Package":"example.com/goapp/internal/wire","Test":"TestEncodeKeepsTheTimestamp"}
+{"Action":"pass","Package":"example.com/goapp/internal/wire","Test":"TestEncodeKeepsTheTimestamp","Elapsed":0.01}
+{"Action":"run","Package":"example.com/goapp/internal/wire","Test":"TestValueIsOptional"}
+{"Action":"output","Package":"example.com/goapp/internal/wire","Test":"TestValueIsOptional","Output":"    wire_test.go:12: value lost\n"}
+{"Action":"pass","Package":"example.com/goapp/internal/wire","Test":"TestValueIsOptional/sub","Elapsed":0}
+{"Action":"fail","Package":"example.com/goapp/internal/wire","Test":"TestValueIsOptional","Elapsed":0.02}
+{"Action":"fail","Package":"example.com/goapp/internal/wire","Elapsed":0.2}
+{"Action":"fail","Package":"example.com/goapp/internal/broken","Elapsed":0}
