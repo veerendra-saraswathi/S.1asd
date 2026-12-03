@@ -54,7 +54,7 @@ def fake_reply(messages: list[dict]) -> str:
     ask = json.loads(messages[1]["content"])
     if "software_requirement" in ask:
         return json.dumps(sdd.fake_reply(ask))
-    if "interface" in ask:
+    if "interface" in ask or "pair" in ask:
         return json.dumps(icd.fake_reply(ask))
     req = ask["system_requirement"]
     text = req["text"]
@@ -208,16 +208,17 @@ def cmd_icd(args: argparse.Namespace) -> int:
     if record_sdd["inputs"]["code"]["sha256"] != code.sha256:
         raise FileError(f"the code has changed since {sdd_tag} described it: run `s1asd sdd` first")
     template = _design_template(args, project, "ICD", icd.CONTENTS)
-    asker = None
+    asker = verifier = None
     if not args.no_review:
-        prompt = PromptStore(args.prompts).resolve(args.prompt or "icd-review")
-        asker = Asker(_backend(args), args.model, prompt, TraceLog(args.trace), project.id)
+        store, backend, log = PromptStore(args.prompts), _backend(args), TraceLog(args.trace)
+        asker = Asker(backend, args.model, store.resolve(args.prompt or "icd-review"), log, project.id)
+        verifier = Asker(backend, args.model, store.resolve("icd-verify"), log, project.id)
     print(f"{project.name}: {len(design.interfaces)} interfaces, from {sdd_tag}")
-    record = icd.build(project, design, srs, record_sdd, sdd_tag, sdd_commit, code, asker, template)
+    record = icd.build(project, design, srs, record_sdd, sdd_tag, sdd_commit, code, asker, template, verifier)
     c = record["checks"]
     print(
         f"  {c['with_contract']} with a contract, {c['types_checked']} code types checked against it, "
-        f"{c['conflicts']} conflicts found"
+        f"{c['conflicts']} conflicts found, {c['set_aside']} set aside on a second look"
     )
     _report(c)
     g = record["generated_by"]

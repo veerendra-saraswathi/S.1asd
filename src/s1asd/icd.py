@@ -214,6 +214,13 @@ def review_question(i: Interface, irs: list[dict], sources: dict[str, str]) -> d
     }
 
 
+def _values_differ(a: str, b: str) -> bool:
+    """Two values in conflict: neither is part of the other ("MAVLink" is part of
+    "MAVLink 1 and MAVLink 2": a source that says less, not one that says otherwise)."""
+    x, y = re.sub(r"[^a-z0-9]", "", a.lower()), re.sub(r"[^a-z0-9]", "", b.lower())
+    return bool(x and y) and x not in y and y not in x
+
+
 def check_review(answer: dict, irs: dict[str, str], sources: dict[str, str]) -> tuple[list[dict], list[str]]:
     found = answer.get("conflicts")
     if not isinstance(found, list):
@@ -225,6 +232,7 @@ def check_review(answer: dict, irs: dict[str, str], sources: dict[str, str]) -> 
             continue
         req, src = str(c.get("requirement", "")), str(c.get("source", ""))
         says, other = str(c.get("requirement_says", "")), str(c.get("source_says", ""))
+        rv, sv = str(c.get("requirement_value", "")), str(c.get("source_value", ""))
         why = re.sub(r"\s+", " ", str(c.get("explanation", ""))).strip()
         bad = []
         if req not in irs:
@@ -235,6 +243,15 @@ def check_review(answer: dict, irs: dict[str, str], sources: dict[str, str]) -> 
             bad.append(f"source {src!r} is not one of {', '.join(sources)}")
         elif not _norm(other) or _norm(other) not in _norm(sources[src]):
             bad.append(f"source_says {other!r} is not in {src} word for word")
+        if not _norm(rv) or _norm(rv) not in _norm(says):
+            bad.append(f"requirement_value {rv!r} is not in requirement_says")
+        if not _norm(sv) or _norm(sv) not in _norm(other):
+            bad.append(f"source_value {sv!r} is not in source_says")
+        if not bad and not _values_differ(rv, sv):
+            bad.append(
+                f"{rv!r} and {sv!r} do not differ: one is part of the other, so the source says less, "
+                "not otherwise. That is not a conflict: leave it out"
+            )
         if not why:
             bad.append("no explanation")
         if bad:
@@ -244,12 +261,34 @@ def check_review(answer: dict, irs: dict[str, str], sources: dict[str, str]) -> 
                 {
                     "requirement": req,
                     "requirement_says": says,
+                    "requirement_value": rv,
                     "source": src,
                     "source_says": other,
+                    "source_value": sv,
                     "explanation": why,
                 }
             )
     return kept, problems
+
+
+def verify_question(conflict: dict, irs: dict[str, str]) -> dict:
+    return {
+        "pair": {
+            "requirement": {"id": conflict["requirement"], "text": irs[conflict["requirement"]]},
+            "source": {"name": conflict["source"], "says": conflict["source_says"]},
+        }
+    }
+
+
+def check_verdict(answer: dict) -> tuple[dict, list[str]]:
+    both = answer.get("both_can_be_true")
+    why = re.sub(r"\s+", " ", str(answer.get("why") or "")).strip()
+    problems = []
+    if not isinstance(both, bool):
+        problems.append('"both_can_be_true" must be true or false')
+    if not why:
+        problems.append('"why" must say why, in one sentence')
+    return {"both_can_be_true": both, "why": why}, problems
 
 
 def build(
@@ -262,6 +301,7 @@ def build(
     code: Code,
     asker: Asker | None,
     template: Template,
+    verifier: Asker | None = None,
 ) -> dict:
     irs_text = {r["id"]: r["text"] for r in srs["system_requirements"] if r["kind"] == "IRS"}
     placed = {a["requirement"]: a["components"] for a in sdd["allocations"]}
@@ -299,7 +339,7 @@ def build(
             for token in _PATHLIKE.findall(irs_text.get(x, "")):
                 if _norm(token) not in corpus:
                     warnings.append(f"{x} names {token}, which neither the contract nor the code mentions")
-        review = {"conflicts": [], "problems": [], "attempts": 0, "trace": []}
+        review = {"conflicts": [], "set_aside": [], "problems": [], "attempts": 0, "trace": []}
         if asker is not None:
             irs = [{"id": x, "text": irs_text[x]} for x in i.irs if x in irs_text]
             a = asker.ask(
@@ -308,8 +348,29 @@ def build(
                 lambda ans, t={x["id"]: x["text"] for x in irs}, s=sources: check_review(ans, t, s),
                 [],
             )
-            review = {"conflicts": a.value, "problems": a.problems, "attempts": a.attempts, "trace": a.trace}
+            texts = {x["id"]: x["text"] for x in irs}
+            conflicts, set_aside = [], []
             for c in a.value:
+                # A second, narrow look at each finding: can both statements be true at once?
+                if verifier is None:
+                    conflicts.append(c)
+                    continue
+                v = verifier.ask(
+                    f"{i.id}:{c['requirement']}:{c['source']}", verify_question(c, texts), check_verdict, {}
+                )
+                c = c | {"verdict": v.value, "verdict_trace": v.trace}
+                if v.problems or v.value.get("both_can_be_true") is not True:
+                    conflicts.append(c)  # kept when the second look fails: better one too many
+                else:
+                    set_aside.append(c)
+            review = {
+                "conflicts": conflicts,
+                "set_aside": set_aside,
+                "problems": a.problems,
+                "attempts": a.attempts,
+                "trace": a.trace,
+            }
+            for c in conflicts:
                 warnings.append(f"{c['requirement']} conflicts with {c['source']}: {c['explanation']}")
             if a.problems:
                 warnings.append(
@@ -334,6 +395,8 @@ def build(
         "tool": f"s1asd {__version__}",
         "template": {"name": template.path.name, "sha256": template.sha256},
     }
+    if verifier is not None:
+        generated["verify_prompt"] = {"ref": verifier.prompt.ref, "sha256": verifier.prompt.sha256}
     if asker is not None:
         generated["model"] = {
             "backend": asker.info.backend,
@@ -363,6 +426,7 @@ def build(
         "with_contract": sum(1 for i in interfaces if i["contract"]),
         "types_checked": sum(len(i["types"]) for i in interfaces),
         "conflicts": sum(len(i["review"]["conflicts"]) for i in interfaces),
+        "set_aside": sum(len(i["review"]["set_aside"]) for i in interfaces),
         "errors": errors,
         "warnings": warnings,
         "passed": not errors,
@@ -371,6 +435,8 @@ def build(
 
 
 def fake_reply(question: dict) -> dict:
+    if "pair" in question:
+        return {"both_can_be_true": False, "why": "A stand-in: it keeps every finding."}
     return {"conflicts": []}
 
 
@@ -485,6 +551,14 @@ def _interfaces(record: dict, number: int) -> list[str]:
                     f'"{x["source_says"]}". {x["explanation"]}'
                 )
             out.append("")
+        if r.get("set_aside"):
+            out += ["Findings set aside on a second look, where both statements can be true:", ""]
+            for x in r["set_aside"]:
+                out.append(
+                    f'- {x["requirement"]} ("{x["requirement_value"]}") and `{x["source"]}` '
+                    f'("{x["source_value"]}"): {x["verdict"]["why"]}'
+                )
+            out.append("")
     return out
 
 
@@ -493,7 +567,8 @@ def _checks(record: dict, number: int) -> list[str]:
     out = [
         (
             f"{c['interfaces']} interfaces, {c['with_contract']} with a machine-readable contract; "
-            f"{c['types_checked']} code types held to their schemas; {c['conflicts']} conflicts found."
+            f"{c['types_checked']} code types held to their schemas; {c['conflicts']} conflicts found, "
+            f"{c['set_aside']} more set aside on a second look."
         ),
         "",
     ]

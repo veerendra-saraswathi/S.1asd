@@ -297,7 +297,11 @@ Two checks look for a requirement that disagrees with what was built:
 - **By code.** A topic or path a requirement names must appear in the contract or the
   code.
 - **By the model.** It lists contradictions between requirements, contract and code.
-  Each finding must quote both sides word for word, or it is discarded.
+  Each finding must quote both sides word for word and name the two values that clash
+  ("QoS 1", "QoS 0"), each inside its quote. A finding whose values are one inside the
+  other ("MAVLink" and "MAVLink 1 and MAVLink 2") is a source that says less, and is
+  refused. Each finding that passes gets a second, narrow question, "can both be true at
+  once?"; one where both can is set aside and listed, not dropped silently.
 
 A finding is a warning for a person: the requirement may be wrong, or the code.
 
@@ -328,16 +332,24 @@ gateway in two places. Both were found:
 - **The QoS.** IRS-PLT-001 says QoS 1; the mqtt package says "It publishes at QoS 0
   only". Found by the model, with both quotes.
 
-The model also reported three conflicts that are not conflicts:
+With review prompt v1, the model also reported three conflicts that are not conflicts:
 
 - two where the code's documentation merely does not mention something (MAVLink 1 and
   2; SYSTEM_TIME);
 - one it misread (it said the status goes over MQTT, quoting a flag that serves
   `GET /vehicles`).
 
-Its quotes were real, so they passed the check. They cost a reviewer a minute each. A
-missed conflict would cost more; for now the review is tuned to report too much rather
-than too little.
+Review prompt v2 asks for the clashing values and says what is not a conflict; the code
+checks the values. On the same SDD:
+
+| Review | Real conflicts found | False conflicts reported | Time |
+|---|---|---|---|
+| v1 | 1 of 1 (QoS) | 3 | 8 min |
+| v2, with the second look | 1 of 1 (QoS) | 0 | 14 min |
+
+v2's false findings did not get past the value checks: values that were not in their
+quotes, even after a retry. The ICD still says so in a warning for each interface. The
+second look kept the QoS conflict, and had nothing else to set aside on this run.
 
 On a laptop the design questions are slow. Each shows the model every component's
 documentation, so it runs with an 8,192-token context: about 2 minutes a question on the

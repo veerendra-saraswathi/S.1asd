@@ -110,6 +110,8 @@ def test_a_conflict_is_kept_only_when_both_quotes_are_word_for_word() -> None:
         "requirement_says": "at QoS 1",
         "source": "contract/README.md",
         "source_says": "at QoS 0.",
+        "requirement_value": "QoS 1",
+        "source_value": "QoS 0",
         "explanation": "One reading cannot be sent at two qualities of service.",
     }
     kept, problems = icd.check_review({"conflicts": [good]}, IRS, SOURCES)
@@ -120,6 +122,84 @@ def test_a_conflict_is_kept_only_when_both_quotes_are_word_for_word() -> None:
     kept, problems = icd.check_review({"conflicts": [good | {"source": "elsewhere"}]}, IRS, SOURCES)
     assert kept == [] and "is not one of" in problems[0]
     assert icd.check_review({"conflicts": []}, IRS, SOURCES) == ([], [])
+    kept, problems = icd.check_review({"conflicts": [good | {"source_value": "QoS 7"}]}, IRS, SOURCES)
+    assert kept == [] and "source_value 'QoS 7' is not in source_says" in problems[0]
+
+
+def test_a_source_that_says_less_is_not_a_conflict() -> None:
+    irs = {"IRS-MAV-001": "The gateway shall read MAVLink 1 and MAVLink 2 frames."}
+    sources = {"cmd": "link to read MAVLink from"}
+    says_less = {
+        "requirement": "IRS-MAV-001",
+        "requirement_says": "read MAVLink 1 and MAVLink 2 frames",
+        "requirement_value": "MAVLink 1 and MAVLink 2",
+        "source": "cmd",
+        "source_says": "read MAVLink from",
+        "source_value": "MAVLink",
+        "explanation": "The source does not say which versions.",
+    }
+    kept, problems = icd.check_review({"conflicts": [says_less]}, irs, sources)
+    assert kept == [] and "the source says less" in problems[0]
+
+
+def test_a_finding_both_statements_can_satisfy_is_set_aside(code, tmp_path: Path) -> None:
+    from s1aip.models import FakeBackend
+    from s1aip.prompts import PromptStore
+    from s1aip.trace import TraceLog
+
+    from s1asd.asking import Asker
+    from s1asd.cli import ROOT
+    from s1asd.design import Interface
+
+    finding = {
+        "requirement": "IRS-OUT-001",
+        "requirement_says": "at QoS 1",
+        "requirement_value": "QoS 1",
+        "source": "contract/README.md",
+        "source_says": "at QoS 0.",
+        "source_value": "QoS 0",
+        "explanation": "Two qualities of service.",
+    }
+
+    def reply(both: bool):
+        def fn(messages):
+            q = json.loads(messages[1]["content"])
+            if "pair" in q:
+                return json.dumps({"both_can_be_true": both, "why": "Because."})
+            return json.dumps({"conflicts": [finding]})
+
+        return fn
+
+    prompts, log = PromptStore(ROOT / "prompts"), TraceLog(tmp_path / "t.jsonl")
+    from s1asd.design import Design
+
+    design = Design(FIX / "goapp", (), (), (Interface("out", "Out", ("IRS-OUT-001",), FIX / "contract", {}),))
+    srs = {
+        "system_requirements": [{"id": "IRS-OUT-001", "kind": "IRS", "text": IRS["IRS-OUT-001"]}],
+        "software_requirements": [],
+    }
+    sdd_rec = {
+        "allocations": [],
+        "inputs": {
+            "srs": {"tag": "SRS-reader-v1", "commit": "a" * 40},
+            "code": {"module": "example.com/goapp", "commit": "", "sha256": code.sha256},
+        },
+    }
+    from s1asd.project import load
+    from s1asd.srs import load_template
+
+    project = load(FIX / "project")
+    template = load_template(ROOT / "templates" / "icd.toml", project, "ICD", icd.CONTENTS)
+    for both, kept, aside in ((False, 1, 0), (True, 0, 1)):
+        backend = FakeBackend(reply_fn=reply(both))
+        asker = Asker(backend, "m", prompts.resolve("icd-review"), log, "reader")
+        verifier = Asker(backend, "m", prompts.resolve("icd-verify"), log, "reader")
+        rec = icd.build(
+            project, design, srs, sdd_rec, "SDD-reader-v1", "c" * 40, code, asker, template, verifier
+        )
+        review = rec["interfaces"][0]["review"]
+        assert (len(review["conflicts"]), len(review["set_aside"])) == (kept, aside)
+    assert "Findings set aside on a second look" in icd.render(rec, project, template)
 
 
 def test_srs_sdd_and_icd_end_to_end_with_a_stand_in(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
