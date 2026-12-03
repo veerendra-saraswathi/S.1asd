@@ -1,0 +1,353 @@
+{
+  "name": "sdlc-drafts",
+  "version": "0.1.0",
+  "description": "Engineering documents and requirements drafted by S.1asd, filed as drafts by its own service account. A baseline still needs a person to ask and a second person to approve (drone-engineering's baselineDocument).",
+  "requires": [
+    "drone-engineering"
+  ],
+  "object_types": [],
+  "link_types": [],
+  "action_types": [
+    {
+      "api_name": "fileDocumentDraft",
+      "display_name": "File document draft",
+      "description": "Put a document on the record as a draft: a generated one (SRS, SDD, ICD, STP, STR) as the agent's, or a source one (SYSRS, IRS, MOM) as a person's.",
+      "target_object_type": "EngineeringDocument",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "title",
+          "kind",
+          "author",
+          "revision"
+        ],
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "SYSRS",
+              "IRS",
+              "MOM",
+              "SRS",
+              "SDD",
+              "ICD",
+              "STP",
+              "STR"
+            ]
+          },
+          "author": {
+            "type": "string",
+            "enum": [
+              "HUMAN",
+              "AGENT"
+            ]
+          },
+          "revision": {
+            "type": "string",
+            "minLength": 1
+          },
+          "gitRef": {
+            "type": "string"
+          }
+        }
+      },
+      "edits": [
+        {
+          "op": "create_object",
+          "object_type": "EngineeringDocument",
+          "target": "{{ params.documentId }}",
+          "assign": {
+            "title": "{{ params.title }}",
+            "kind": "{{ params.kind }}",
+            "author": "{{ params.author }}",
+            "revision": "{{ params.revision }}",
+            "gitRef": "{{ params.gitRef }}",
+            "status": "DRAFT"
+          }
+        }
+      ],
+      "policy_path": "s2/sdlc/drafts",
+      "requires_approval": false,
+      "agent_access": "none"
+    },
+    {
+      "api_name": "reviseDocumentDraft",
+      "display_name": "Revise document draft",
+      "description": "Record a new revision of a document as a draft. A baselined document goes back to draft: its baseline stays in the audit chain and the document store.",
+      "target_object_type": "EngineeringDocument",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "title",
+          "revision"
+        ],
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "revision": {
+            "type": "string",
+            "minLength": 1
+          },
+          "gitRef": {
+            "type": "string"
+          }
+        }
+      },
+      "edits": [
+        {
+          "op": "modify_object",
+          "object_type": "EngineeringDocument",
+          "target": "{{ params.documentId }}",
+          "assign": {
+            "title": "{{ params.title }}",
+            "revision": "{{ params.revision }}",
+            "gitRef": "{{ params.gitRef }}",
+            "status": "DRAFT"
+          }
+        }
+      ],
+      "policy_path": "s2/sdlc/drafts",
+      "requires_approval": false,
+      "agent_access": "none"
+    },
+    {
+      "api_name": "fileRequirementDraft",
+      "display_name": "File requirement draft",
+      "description": "Put a requirement on the record as a draft, specified in a document of its level: a software requirement in a generated SRS, a system or interface requirement in its source document.",
+      "target_object_type": "Requirement",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requirementId",
+          "title",
+          "level",
+          "statement",
+          "documentId"
+        ],
+        "properties": {
+          "requirementId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "SYSTEM",
+              "INTERFACE",
+              "SOFTWARE"
+            ]
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 2000
+          },
+          "verificationMethod": {
+            "type": "string",
+            "enum": [
+              "TEST",
+              "ANALYSIS",
+              "INSPECTION",
+              "DEMONSTRATION"
+            ]
+          },
+          "documentId": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "edits": [
+        {
+          "op": "create_object",
+          "object_type": "Requirement",
+          "target": "{{ params.requirementId }}",
+          "assign": {
+            "title": "{{ params.title }}",
+            "level": "{{ params.level }}",
+            "statement": "{{ params.statement }}",
+            "verificationMethod": "{{ params.verificationMethod }}",
+            "status": "DRAFT"
+          }
+        },
+        {
+          "op": "create_link",
+          "object_type": "Requirement",
+          "target": "{{ params.requirementId }}",
+          "link_type": "specifiedIn",
+          "link_target": "{{ params.documentId }}"
+        }
+      ],
+      "policy_path": "s2/sdlc/drafts",
+      "policy_context": {
+        "document": {
+          "object_type": "EngineeringDocument",
+          "key": "{{ params.documentId }}"
+        }
+      },
+      "requires_approval": false,
+      "agent_access": "none"
+    },
+    {
+      "api_name": "reviseRequirementDraft",
+      "display_name": "Revise requirement draft",
+      "description": "Change a draft requirement's wording. An approved requirement is changed only by a person.",
+      "target_object_type": "Requirement",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requirementId",
+          "title",
+          "statement"
+        ],
+        "properties": {
+          "requirementId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 2000
+          },
+          "verificationMethod": {
+            "type": "string",
+            "enum": [
+              "TEST",
+              "ANALYSIS",
+              "INSPECTION",
+              "DEMONSTRATION"
+            ]
+          }
+        }
+      },
+      "edits": [
+        {
+          "op": "modify_object",
+          "object_type": "Requirement",
+          "target": "{{ params.requirementId }}",
+          "assign": {
+            "title": "{{ params.title }}",
+            "statement": "{{ params.statement }}",
+            "verificationMethod": "{{ params.verificationMethod }}"
+          }
+        }
+      ],
+      "policy_path": "s2/sdlc/drafts",
+      "requires_approval": false,
+      "agent_access": "none"
+    },
+    {
+      "api_name": "supersedeRequirementDraft",
+      "display_name": "Supersede requirement draft",
+      "description": "Retire a draft software requirement that a new revision of its document no longer holds.",
+      "target_object_type": "Requirement",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requirementId",
+          "reason"
+        ],
+        "properties": {
+          "requirementId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 500
+          }
+        }
+      },
+      "edits": [
+        {
+          "op": "modify_object",
+          "object_type": "Requirement",
+          "target": "{{ params.requirementId }}",
+          "assign": {
+            "status": "SUPERSEDED"
+          }
+        }
+      ],
+      "policy_path": "s2/sdlc/drafts",
+      "requires_approval": false,
+      "agent_access": "none"
+    },
+    {
+      "api_name": "linkDerivedRequirement",
+      "display_name": "Link derived requirement",
+      "description": "Record that a draft software requirement derives from a system or interface requirement.",
+      "target_object_type": "Requirement",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "requirementId",
+          "parentId"
+        ],
+        "properties": {
+          "requirementId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "parentId": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "edits": [
+        {
+          "op": "create_link",
+          "object_type": "Requirement",
+          "target": "{{ params.requirementId }}",
+          "link_type": "derivedFrom",
+          "link_target": "{{ params.parentId }}"
+        }
+      ],
+      "policy_path": "s2/sdlc/drafts",
+      "policy_context": {
+        "parent": {
+          "object_type": "Requirement",
+          "key": "{{ params.parentId }}"
+        }
+      },
+      "requires_approval": false,
+      "agent_access": "none"
+    }
+  ]
+}

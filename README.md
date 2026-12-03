@@ -108,7 +108,7 @@ what fills each one. An organisation replaces it with its own.
 |---|---|---|
 | G0 ✅ | Sources and extraction: Markdown, text and Word; requirements, decisions, warnings | The example's 10 system and 5 interface requirements and 4 decisions are found, with nothing guessed |
 | G1 ✅ | SRS from SysRS, IRS and minutes, on a local model; checked, traced and versioned | The example's SRS is drafted on qwen2.5:7b: 13 requirements, each tracing to its sources, none with an invented value |
-| G2 | File the SRS in S2: `Requirement` objects `derivedFrom` their parents, the document proposed for baseline | A person approves the baseline in S2; the audit chain holds it |
+| G2 ✅ | File the SRS in S2 as drafts, under S.1asd's own identity; a person asks for the baseline and a second approves | The example's SRS filed live: 32 records and 20 derivations, a second filing changes nothing, the baseline waits for a second person |
 | G3 | Evals: graded example projects, a human-review form and S.1aip's release gate | A prompt change that loses coverage or invents a value is refused |
 | G4 | SDD and ICD, from the SRS, the interface requirements and the code | The SDD for S1.a's gateway names its real packages; the ICD matches its contract |
 | G5 | STP and STR, from the SRS and real test results | A test report names each requirement's verdict from a real test run |
@@ -138,6 +138,55 @@ A reviewer still has work to do, and the generated document says where:
 That is the intended split: the model drafts, the checks point a person at what to look
 at, and the person decides. G3's evals measure how often the draft is right.
 
+## Filing in S2
+
+```bash
+uv run s1asd file examples/telemetry-gateway --store var/docs        # as S.1asd's service account
+S2_TOKEN=... uv run s1asd baseline examples/telemetry-gateway --store var/docs   # as a person
+```
+
+`file` signs in as S.1asd's own service account (Keycloak client `s1asd`). It holds
+`document-drafter` and no operator role. It uses the `sdlc-drafts` pack's actions on
+S1.a's drone-engineering types, and files:
+
+- the source documents (SYSRS, IRS, MOM), registered as a person's, at the revision of
+  their SHA-256;
+- their system and interface requirements;
+- the SRS, as the agent's, at its store version, with its git tag and commit;
+- its software requirements, each `specifiedIn` the SRS and `derivedFrom` the system and
+  interface requirements it cites;
+- software requirements a new version dropped, superseded.
+
+Each record is created, revised or left alone, so filing twice changes nothing. An
+approved requirement is never changed by the drafter: if its source now differs, `file`
+reports it for a person.
+
+S2's policy (`policies/s2/sdlc/drafts.rego`) checks every action:
+
+- only the drafter may file;
+- a generated document is the agent's, a source document a person's;
+- a requirement goes in a document of its level;
+- only a draft is changed;
+- software derives from system or interface requirements.
+
+The drafter cannot baseline. `baseline` runs with a person's own token and requests
+drone-engineering's `baselineDocument`, which S2 holds for a second person.
+
+Setting up a running S2, once:
+
+```bash
+cd ../S2 && make dev-s1asd-client                       # the drafter's identity
+cd ../S.1asd && make install-policy && (cd ../S2 && make policy-reload)
+S2_TOKEN=$(cd ../S2 && make -s token AS=admin) make apply-pack
+```
+
+Live, 2026-12-03, filing the qwen2.5:7b SRS:
+
+- 32 records created and 20 derivations linked. A second filing changed nothing.
+- A person filing a draft by hand was refused, and so was the drafter asking for a
+  baseline.
+- An operator's baseline request is pending a second person's approval.
+
 ## Limits today
 
 - **Small projects only.** The model is shown every interface requirement with each
@@ -145,4 +194,8 @@ at, and the person decides. G3's evals measure how often the draft is right.
   need retrieval.
 - **The number check is not a check of meaning.** It catches invented values, not
   statements that misread their sources. That is what review, and G3's evals, are for.
-- **Not yet recorded in S2.** Documents are versioned in git only, until G2.
+- **Drone types.** Filing uses S1.a's drone-engineering `Requirement` and
+  `EngineeringDocument`. Nothing in them is drone-specific, but an organisation without
+  that pack needs them; they belong in a generic pack.
+- **Small actions, many calls.** S2 has no action that files a set of records at once,
+  so a document of N requirements takes about 2N calls.
