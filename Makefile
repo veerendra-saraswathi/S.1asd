@@ -4,12 +4,15 @@
 #   make demo-fake   the example SRS with a stand-in model, into var/docs
 #   make demo        the example SRS on a local model (Ollama; MODEL=qwen2.5:7b by default)
 #   make lint        ruff
+#   make evals       grade the current prompt on a local model, on every suite (evals/results)
+#   make gate        refuse a prompt, model or code that scores below the baseline
+#   make gate-offline  the same against committed results only (CI)
 
 MODEL ?= qwen2.5:7b
 STORE ?= var/docs
 EXAMPLE := examples/telemetry-gateway
 
-.PHONY: help test demo-fake demo lint trace
+.PHONY: help test demo-fake demo lint trace evals gate gate-offline
 
 help:
 	@grep -E '^#   make' Makefile | sed 's/^#   //'
@@ -25,6 +28,15 @@ demo:
 
 trace:
 	uv run s1asd trace verify
+
+evals:
+	uv run s1asd eval run --model $(MODEL)
+
+gate:
+	uv run s1asd eval gate --model $(MODEL)
+
+gate-offline:
+	uv run s1asd eval gate --model $(MODEL) --offline
 
 lint:
 	uvx ruff check .

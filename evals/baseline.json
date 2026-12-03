@@ -1,0 +1,43 @@
+{
+  "schema": "s1asd.eval-baseline/v1",
+  "suites": {
+    "inspection-portal": {
+      "scores": {
+        "allocation": 0.75,
+        "citations": 0.75,
+        "facts": 0.7778,
+        "needs_review": 0,
+        "first_pass": 0.875
+      },
+      "prompt": {
+        "ref": "srs-derive@1",
+        "sha256": "3a6498075c1d41487758bf437a09ff1f1a981fad1307540de3ea0e9962ee7d48"
+      },
+      "model": {
+        "backend": "ollama",
+        "name": "qwen2.5:7b",
+        "digest": "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e"
+      },
+      "tooling_sha256": "c08b1aae22a1b9a0c900f986cc4a7c47eefb6be0ed5bbcbc8357e0d9b60c53cf"
+    },
+    "telemetry-gateway": {
+      "scores": {
+        "allocation": 0.8,
+        "citations": 0.6667,
+        "facts": 0.875,
+        "needs_review": 0,
+        "first_pass": 1.0
+      },
+      "prompt": {
+        "ref": "srs-derive@1",
+        "sha256": "3a6498075c1d41487758bf437a09ff1f1a981fad1307540de3ea0e9962ee7d48"
+      },
+      "model": {
+        "backend": "ollama",
+        "name": "qwen2.5:7b",
+        "digest": "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e"
+      },
+      "tooling_sha256": "c08b1aae22a1b9a0c900f986cc4a7c47eefb6be0ed5bbcbc8357e0d9b60c53cf"
+    }
+  }
+}

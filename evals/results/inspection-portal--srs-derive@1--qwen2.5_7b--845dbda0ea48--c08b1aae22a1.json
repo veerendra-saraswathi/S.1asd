@@ -1,0 +1,148 @@
+{
+  "schema": "s1asd.eval-result/v1",
+  "suite": "inspection-portal",
+  "suite_sha256": "c9daeb571b32f86a94ac1f2efcabc5da94870a2ca4d2d5e2713eb55e03541604",
+  "model": {
+    "backend": "ollama",
+    "name": "qwen2.5:7b",
+    "digest": "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e"
+  },
+  "prompt": {
+    "ref": "srs-derive@1",
+    "sha256": "3a6498075c1d41487758bf437a09ff1f1a981fad1307540de3ea0e9962ee7d48"
+  },
+  "tooling_sha256": "c08b1aae22a1b9a0c900f986cc4a7c47eefb6be0ed5bbcbc8357e0d9b60c53cf",
+  "inputs": [
+    {
+      "kind": "SYSRS",
+      "name": "sysrs.md",
+      "sha256": "c886cbbf749ba3109a95be82cb188316427d14f0af348bc6d962ce317933bfa4"
+    },
+    {
+      "kind": "IRS",
+      "name": "irs.md",
+      "sha256": "04535cc73fc957f64738ea1d46f0cd8ab1d386d827688263067597edb171cff0"
+    },
+    {
+      "kind": "MOM",
+      "name": "mom-2026-11-27.md",
+      "sha256": "5a1c0908099f67a74e23c330f129d2337141c1d609fabbaeffab21ff52f0ed46"
+    }
+  ],
+  "scores": {
+    "allocation": 0.75,
+    "citations": 0.75,
+    "facts": 0.7778,
+    "needs_review": 0,
+    "first_pass": 0.875
+  },
+  "items": [
+    {
+      "id": "SYS-RPT-001",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall accept up to 200 photographs in a single inspection report upload, with each photograph not exceeding 25 MB."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-RPT-002",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall store every version of a report, including the user who made the change and the timestamp."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-RPT-003",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall enforce that the inspector who wrote a report cannot approve it."
+      ],
+      "missing_citations": [],
+      "missing_facts": [
+        "reviewer"
+      ],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-ACC-001",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall authenticate users and determine their associated sites based on the OpenID Connect token.",
+        "The software shall filter reports to show only those related to the authenticated user's sites."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-ACC-002",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall authenticate users with OpenID Connect against the company's identity provider."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-OPS-001",
+      "expected_allocated": true,
+      "allocated": false,
+      "reason": "The system availability requirement (SYS-OPS-001) is met by running two instances behind a load balancer, as per MOM-2026-11-27-D2. This decision indicates that the software does not keep session state in an instance's memory and thus the availability is managed at the infrastructure level.",
+      "statements": [],
+      "missing_citations": [
+        "MOM-2026-11-27-D2"
+      ],
+      "missing_facts": [
+        "session"
+      ],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-OPS-002",
+      "expected_allocated": false,
+      "allocated": false,
+      "reason": "This requirement is related to the physical hosting of servers and does not involve software functionality.",
+      "statements": [],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 2
+    },
+    {
+      "id": "SYS-OPS-003",
+      "expected_allocated": false,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall verify that the user has completed the company's reporting course before allowing them to upload a report."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    }
+  ]
+}

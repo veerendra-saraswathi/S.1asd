@@ -1,0 +1,25 @@
+# A second worked example, outside drones: a web portal where a civilian inspection
+# company's inspectors file reports and its clients read them. It is here so the evals
+# grade more than one domain.
+
+[project]
+id = "inspection-portal"
+name = "Inspection Report Portal"
+software_prefix = "SW"
+scope = """
+This specification covers the software of the Inspection Report Portal, a web
+application in which a civilian inspection company's inspectors upload inspection
+reports with their photographs, reviewers approve them, and clients read the approved
+reports for their own sites. The system requirements it derives from are in the System
+Requirements Specification, and its external interfaces in the Interface Requirements
+Specification (section 2)."""
+
+[sources]
+sysrs = ["sysrs.md"]
+irs = ["irs.md"]
+mom = ["mom-2026-11-27.md"]
+
+[groups]
+RPT = "Reports"
+ACC = "Access"
+OPS = "Operations"

@@ -167,7 +167,10 @@ def test_the_srs_is_built_versioned_and_not_versioned_twice(tmp_path: Path, caps
     log = subprocess.run(
         ["git", "-C", str(store), "log", "-1", "--format=%B"], check=False, capture_output=True, text=True
     ).stdout
-    assert "Model qwen2.5:7b" in log and "prompt srs-derive@1" in log
+    assert (
+        "Model qwen2.5:7b" in log
+        and f"prompt {PromptStore(ROOT / 'prompts').resolve('srs-derive').ref}" in log
+    )
 
 
 def test_a_template_lays_out_the_document(tmp_path: Path, ex) -> None:

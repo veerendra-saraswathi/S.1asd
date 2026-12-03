@@ -1,0 +1,181 @@
+{
+  "schema": "s1asd.eval-result/v1",
+  "suite": "telemetry-gateway",
+  "suite_sha256": "bfb9f568e0c26908e69e2c0f238fa4b6e72223b275f6897c8677432132e73cd9",
+  "model": {
+    "backend": "ollama",
+    "name": "qwen2.5:7b",
+    "digest": "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e"
+  },
+  "prompt": {
+    "ref": "srs-derive@3",
+    "sha256": "00758e6632c5db042769bd317ca110b7f5822273f0cc4e3fadd4cc829d94b492"
+  },
+  "tooling_sha256": "c08b1aae22a1b9a0c900f986cc4a7c47eefb6be0ed5bbcbc8357e0d9b60c53cf",
+  "inputs": [
+    {
+      "kind": "SYSRS",
+      "name": "sysrs.md",
+      "sha256": "645da8336608cfcfa59678f77aaddf2594696dab97c01de8ccbf21762d02cfa2"
+    },
+    {
+      "kind": "IRS",
+      "name": "irs.md",
+      "sha256": "8a423685a86c8e4c8e25ca90255190ba67bbacda30f7aec984548f689591a7af"
+    },
+    {
+      "kind": "MOM",
+      "name": "mom-2026-11-20.md",
+      "sha256": "d277a89fa2da6eb93bd4c7dfd5999508027eb3aa452eb2ff0274c0f026c6ed5b"
+    }
+  ],
+  "scores": {
+    "allocation": 0.9,
+    "citations": 1.0,
+    "facts": 0.625,
+    "needs_review": 0,
+    "first_pass": 1.0
+  },
+  "items": [
+    {
+      "id": "SYS-TLM-001",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall decode MAVLink messages and publish them to the MQTT broker at a rate of 10 Hz or faster."
+      ],
+      "missing_citations": [],
+      "missing_facts": [
+        "position",
+        "attitude"
+      ],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-TLM-002",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall deliver 95% of telemetry samples to storage within 500 ms of the time the drone took them, with up to 100 drones connected."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-TLM-003",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall timestamp each sample with the drone's own clock or an estimate thereof, and record which clock source was used."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-TLM-004",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall buffer up to 60 seconds of telemetry samples in memory when the data platform link is down and drop the oldest sample if the buffer fills."
+      ],
+      "missing_citations": [],
+      "missing_facts": [
+        "count"
+      ],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-SEC-001",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall establish encrypted connections for all telemetry transmissions.",
+        "The software shall authenticate as an authorized client before sending any telemetry data."
+      ],
+      "missing_citations": [],
+      "missing_facts": [
+        "TLS"
+      ],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-SEC-002",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall ensure that telemetry data from each operating company is published on a unique MQTT topic.",
+        "The software shall validate the tenant identifier in the MQTT topic before publishing telemetry data."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-SEC-003",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall only open serial ports for reading and not for writing."
+      ],
+      "missing_citations": [],
+      "missing_facts": [
+        "read-only|read only|never write|not write"
+      ],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-OPS-001",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall receive MAVLink messages from the gateway and extract the armed status of each drone.",
+        "The software shall ensure that no software update starts while a drone is in flight by checking the armed status before initiating an update."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-OPS-002",
+      "expected_allocated": true,
+      "allocated": false,
+      "reason": "The requirement to operate on a ground station with no internet access is met by the gateway and not the software itself.",
+      "statements": [],
+      "missing_citations": [],
+      "missing_facts": [
+        "internet"
+      ],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-OPS-003",
+      "expected_allocated": false,
+      "allocated": false,
+      "reason": "The weatherproof case rating IP65 is a physical property of the hardware and not something that can be implemented by software.",
+      "statements": [],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    }
+  ]
+}

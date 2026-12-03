@@ -6,6 +6,11 @@ s1asd srs PROJECT --store DIR --fake   the same with a stand-in model (no Ollama
 s1asd file PROJECT --store DIR         file the latest SRS into S2 as drafts (S.1asd's account)
 s1asd baseline PROJECT --store DIR     ask for its baseline, as a person (S2_TOKEN)
 s1asd apply-pack PACK                  apply a pack to S2 (S2_TOKEN of an ontology admin)
+s1asd eval run [--suite S] [--fake]    draft each suite's SRS and grade it against its key
+s1asd eval gate [--offline]            refuse a prompt, model or code change that scores worse
+s1asd eval accept                      make the current results the baseline (a person's call)
+s1asd review PROJECT --store DIR       a review sheet (CSV) for the latest SRS
+s1asd review-score SHEET               score a filled-in review sheet
 s1asd trace verify                     check the trace log's hash chain
 """
 
@@ -24,11 +29,12 @@ from s1aip.models import FakeBackend, ModelError, OllamaBackend
 from s1aip.prompts import PromptError, PromptStore
 from s1aip.trace import TraceLog
 
-from . import ontology
+from . import evals, ontology
 from .derive import Deriver
 from .extract import extract
 from .file import FileError, Filer, latest, request_baseline
 from .project import ProjectError, load
+from .review import ReviewError, score, sheet
 from .srs import TemplateError, build, dumps, load_template, render
 from .store import StoreError, publish
 
@@ -184,6 +190,107 @@ def cmd_apply_pack(args: argparse.Namespace) -> int:
     return 0
 
 
+def _backend(args: argparse.Namespace):
+    return FakeBackend(reply_fn=fake_reply) if args.fake else OllamaBackend(args.ollama)
+
+
+def _prompt(args: argparse.Namespace):
+    return PromptStore(args.prompts).resolve(args.prompt)
+
+
+def cmd_eval_run(args: argparse.Namespace) -> int:
+    prompt = _prompt(args)
+    backend = _backend(args)
+    results = args.results or (ROOT / "var" / "evals-fake" if args.fake else ROOT / "evals" / "results")
+    chosen = [s for s in evals.suites() if not args.suite or s.name in args.suite]
+    if not chosen:
+        raise evals.EvalError(f"no suite named {', '.join(args.suite)}")
+    for suite in chosen:
+        print(f"{suite.name}: {prompt.ref} on {args.model} ...", flush=True)
+        path, r = evals.run(
+            suite,
+            backend,
+            args.model,
+            prompt,
+            TraceLog(args.trace),
+            results,
+            lambda p: load_template(args.template, p),
+        )
+        sc = r["scores"]
+        print(
+            f"  allocation {sc['allocation']:.2f}  citations {sc['citations']:.2f}  facts {sc['facts']:.2f}  "
+            f"needs review {sc['needs_review']}  first pass {sc['first_pass']:.2f}"
+        )
+        for i in r["items"]:
+            misses = []
+            if i["allocated"] != i["expected_allocated"]:
+                misses.append("allocated" if i["allocated"] else "not allocated")
+            misses += [f"cites no {c}" for c in i["missing_citations"]]
+            misses += [f"says no {f!r}" for f in i["missing_facts"]]
+            if i["problems"]:
+                misses.append("needs review")
+            if misses:
+                print(f"  {i['id']}: {'; '.join(misses)}")
+        print(f"  {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}")
+    return 0
+
+
+def cmd_eval_gate(args: argparse.Namespace) -> int:
+    prompt = _prompt(args)
+    digest = None if args.offline else OllamaBackend(args.ollama).describe(args.model).digest
+    verdicts = evals.gate(ROOT, prompt, args.model, digest)
+    for v in verdicts:
+        if v.result:
+            sc = v.result["scores"]
+            line = (
+                f"allocation {sc['allocation']:.2f}, citations {sc['citations']:.2f}, facts {sc['facts']:.2f}, "
+                f"{sc['needs_review']} for review"
+            )
+        else:
+            line = "no result"
+        print(f"{'pass' if v.passed else 'FAIL'}  {v.suite}: {line}")
+        for reason in v.reasons:
+            print(f"      {reason}")
+    ok = all(v.passed for v in verdicts)
+    print(f"gate {'passes' if ok else 'refuses'} {prompt.ref} on {args.model}")
+    return 0 if ok else 1
+
+
+def cmd_eval_accept(args: argparse.Namespace) -> int:
+    prompt = _prompt(args)
+    baseline = evals.accept(ROOT, prompt, args.model)
+    for name, b in baseline["suites"].items():
+        sc = b["scores"]
+        print(
+            f"{name}: allocation {sc['allocation']:.2f}, citations {sc['citations']:.2f}, "
+            f"facts {sc['facts']:.2f}, {sc['needs_review']} for review"
+        )
+    print(f"evals/baseline.json now holds {prompt.ref} on {args.model}: commit it")
+    return 0
+
+
+def cmd_review(args: argparse.Namespace) -> int:
+    project = load(args.project)
+    srs, tag, commit = latest(args.store, project.id)
+    out = args.out or Path(f"review-{tag}.csv")
+    out.write_text(sheet(srs), encoding="utf-8")
+    print(f"{out}: {tag} ({commit[:12]}); fill in correct and traced (yes/no), then s1asd review-score {out}")
+    return 0
+
+
+def cmd_review_score(args: argparse.Namespace) -> int:
+    s = score(args.sheet)
+    print(f"{s.reviewed} of {s.rows} rows reviewed")
+    if s.reviewed:
+        print(f"  correct {s.correct}/{s.reviewed} ({s.correct / s.reviewed:.0%})")
+        print(f"  traced  {s.traced}/{s.reviewed} ({s.traced / s.reviewed:.0%})")
+    for w in s.wrong:
+        print(f"  wrong: {w}")
+    for u in s.unanswered:
+        print(f"  not reviewed: {u}")
+    return 0 if not s.unanswered else 2
+
+
 def cmd_trace(args: argparse.Namespace) -> int:
     result = TraceLog(args.trace).verify()
     if result.ok:
@@ -242,6 +349,40 @@ def main(argv: list[str] | None = None) -> int:
     s2_args(p)
     p.set_defaults(func=cmd_apply_pack)
 
+    def model_args(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--model", default=os.environ.get("S1ASD_MODEL", DEFAULT_MODEL))
+        p.add_argument("--ollama", default=os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434"))
+        p.add_argument("--prompts", type=Path, default=ROOT / "prompts")
+        p.add_argument("--prompt", default="srs-derive", help="srs-derive (latest) or srs-derive@N")
+
+    ev = sub.add_parser("eval", help="grade drafts against answer keys, and gate on the grades")
+    evsub = ev.add_subparsers(dest="eval_command", required=True)
+    p = evsub.add_parser("run", help="draft each suite's SRS and grade it")
+    model_args(p)
+    p.add_argument("--suite", action="append", help="only this suite (repeatable)")
+    p.add_argument(
+        "--fake", action="store_true", help="a stand-in model: its results never count in the gate"
+    )
+    p.add_argument("--template", type=Path, default=ROOT / "templates" / "srs.toml")
+    p.add_argument("--results", type=Path, help="where results go (default evals/results)")
+    p.set_defaults(func=cmd_eval_run)
+    p = evsub.add_parser("gate", help="pass only if no suite scores below the accepted baseline")
+    model_args(p)
+    p.add_argument("--offline", action="store_true", help="any digest of the model (CI, with no Ollama)")
+    p.set_defaults(func=cmd_eval_gate)
+    p = evsub.add_parser("accept", help="make the current results the baseline: a person's decision")
+    model_args(p)
+    p.set_defaults(func=cmd_eval_accept)
+
+    p = sub.add_parser("review", help="a review sheet (CSV) for the latest SRS")
+    p.add_argument("project", type=Path)
+    p.add_argument("--store", type=Path, required=True)
+    p.add_argument("--out", type=Path)
+    p.set_defaults(func=cmd_review)
+    p = sub.add_parser("review-score", help="score a filled-in review sheet")
+    p.add_argument("sheet", type=Path)
+    p.set_defaults(func=cmd_review_score)
+
     p = sub.add_parser("trace", help="check the trace log")
     p.add_argument("action", choices=["verify"])
     p.set_defaults(func=cmd_trace)
@@ -253,7 +394,16 @@ def main(argv: list[str] | None = None) -> int:
         reasons = "".join(f"\n  - {r}" for r in e.reasons)
         print(f"s1asd: {e}{reasons}", file=sys.stderr)
         return 1
-    except (ProjectError, TemplateError, PromptError, StoreError, ModelError, FileError) as e:
+    except (
+        ProjectError,
+        TemplateError,
+        PromptError,
+        StoreError,
+        ModelError,
+        FileError,
+        ReviewError,
+        evals.EvalError,
+    ) as e:
         print(f"s1asd: {e}", file=sys.stderr)
         return 1
 

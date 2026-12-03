@@ -21,7 +21,8 @@ It is part of Samanvaya:
 - [S2](https://github.com/veerendra-saraswathi/S2) holds the record: requirements and
   documents as ontology objects, versions, approvals and audit.
 - [S.1aip](https://github.com/veerendra-saraswathi/S.1aip) is the governed AI layer.
-  S.1asd uses its model backends, prompt store, hash-chained trace log and eval gate.
+  S.1asd uses its model backends, prompt store and hash-chained trace log, and gates
+  prompts the way S.1aip does.
 - [S.1apo](https://github.com/veerendra-saraswathi/S.1apo) delivers its releases and
   models to sites with no internet.
 
@@ -57,6 +58,8 @@ It is part of Samanvaya:
 make test        # unit tests: no model, no network
 make demo-fake   # the example SRS with a stand-in model, into var/docs-fake
 make demo        # the example SRS on a local model (ollama pull qwen2.5:7b)
+make evals       # grade the current prompt on every eval suite, on the local model
+make gate        # refuse a prompt, model or code that scores below the baseline
 ```
 
 ```bash
@@ -109,7 +112,7 @@ what fills each one. An organisation replaces it with its own.
 | G0 ✅ | Sources and extraction: Markdown, text and Word; requirements, decisions, warnings | The example's 10 system and 5 interface requirements and 4 decisions are found, with nothing guessed |
 | G1 ✅ | SRS from SysRS, IRS and minutes, on a local model; checked, traced and versioned | The example's SRS is drafted on qwen2.5:7b: 13 requirements, each tracing to its sources, none with an invented value |
 | G2 ✅ | File the SRS in S2 as drafts, under S.1asd's own identity; a person asks for the baseline and a second approves | The example's SRS filed live: 32 records and 20 derivations, a second filing changes nothing, the baseline waits for a second person |
-| G3 | Evals: graded example projects, a human-review form and S.1aip's release gate | A prompt change that loses coverage or invents a value is refused |
+| G3 ✅ | Evals: graded example projects, a human-review form and a release gate | A prompt change that loses coverage or invents a value is refused: two prompt versions refused live on qwen2.5:7b |
 | G4 | SDD and ICD, from the SRS, the interface requirements and the code | The SDD for S1.a's gateway names its real packages; the ICD matches its contract |
 | G5 | STP and STR, from the SRS and real test results | A test report names each requirement's verdict from a real test run |
 | G6 | Agents through the cycle: implement from the design, build, test and fix in an offline CI loop | A requirement change flows to code, tests and an STR, with each step proposed for approval |
@@ -136,7 +139,98 @@ A reviewer still has work to do, and the generated document says where:
   checks warn that IRS-STS-001 is cited by nothing.
 
 That is the intended split: the model drafts, the checks point a person at what to look
-at, and the person decides. G3's evals measure how often the draft is right.
+at, and the person decides. The [evals](#evals) measure how often the draft is right.
+
+## Evals
+
+How often is the draft right? Two ways to measure it.
+
+**Graded suites.** A suite is an example project and an answer key written by a person,
+in `evals/suites/<name>/suite.toml`. For each system requirement the key says:
+
+- whether it falls to software;
+- what its software requirements must cite (the interface requirement it depends on,
+  the decision that changed it);
+- what they must say (facts, with alternatives: `"refuse|reject"`, any case).
+
+```toml
+[[expect]]
+id = "SYS-RPT-001"
+allocated = true
+cite = ["SYS-RPT-001", "IRS-API-001", "MOM-2026-11-27-D1"]
+facts = ["200", "25 MB"]
+```
+
+There are two suites: the drone telemetry gateway, and an inspection-report web portal
+with nothing to do with drones. `s1asd eval run` drafts each suite's SRS and grades it:
+
+| Score | What it counts |
+|---|---|
+| allocation | system requirements allocated, or not, as the key says (an answer needing review counts as wrong) |
+| citations | identifiers the key requires, cited |
+| facts | facts the key requires, stated |
+| needs review | answers that still fail the checks after their retry |
+| first pass | answers that pass the checks first time |
+
+A result is saved in `evals/results/`, named by its suite, prompt version, model digest
+and the hash of the code that turns answers into an SRS.
+
+**The gate.** `s1asd eval gate` passes only when, for the current prompt and model, every
+suite has a result made with the current code, and none:
+
+- scores more than 0.05 below the accepted baseline (`evals/baseline.json`) in
+  allocation, citations or facts;
+- needs review more often than the baseline.
+
+A new prompt version, a new model, or a change to the code means the evals must run again
+before the gate passes. CI checks the committed results (`make gate-offline`). Making new
+results the baseline is a person's decision: `s1asd eval accept`, committed like any
+other change.
+
+**Human review.** A key is written in advance; a review reads the document itself.
+
+```bash
+uv run s1asd review examples/telemetry-gateway --store var/docs   # review-SRS-...-vN.csv
+uv run s1asd review-score review-SRS-telemetry-gateway-v1.csv
+```
+
+The sheet has a row per software requirement and per requirement declared "not
+software". A reviewer fills in `correct` and `traced` (yes or no) and a comment.
+`review-score` reports the share correct and traced, and lists each "no" with its
+comment.
+
+### First results, qwen2.5:7b, 2026-12-03
+
+| Prompt | Suite | Allocation | Citations | Facts | Gate |
+|---|---|---|---|---|---|
+| srs-derive v1 | inspection portal | 0.75 | 0.75 | 0.78 | baseline |
+| | telemetry gateway | 0.80 | 0.67 | 0.88 | baseline |
+| v2 | inspection portal | **1.00** | **1.00** | 0.67 | refused |
+| | telemetry gateway | 0.90 | 0.83 | **0.69** | refused |
+| v3 | inspection portal | 0.88 | **1.00** | 0.78 | passes |
+| | telemetry gateway | 0.90 | **1.00** | **0.62** | refused |
+
+No answer needed review, and none stated a number its sources did not.
+
+v2 and v3 were written to fix v1's failures:
+
+- a requirement declared "not software" that a design decision says software meets
+  (never command a drone; keep no session state);
+- interfaces relied on but not cited.
+
+Both fixed most of those. Both also lost what the system requirements themselves say:
+
+- the position and attitude a sample carries;
+- the 95% of samples;
+- "only its own sites";
+- TLS.
+
+On a 7B model, the longer prompt traded content for citations. The gate refused both, so
+v1 stays. v2 and v3, and their results, are kept in `evals/experiments/` for the next
+attempt (a larger model, or one call to allocate and a second to write).
+
+v1 is the starting baseline, accepted when the evals were built. Whether to keep it is
+the reviewer's decision.
 
 ## Filing in S2
 
@@ -193,7 +287,10 @@ Live, 2026-12-03, filing the qwen2.5:7b SRS:
   system requirement. That suits tens of requirements, not thousands; larger projects
   need retrieval.
 - **The number check is not a check of meaning.** It catches invented values, not
-  statements that misread their sources. That is what review, and G3's evals, are for.
+  statements that misread their sources. That is what review, and the evals, are for.
+- **Fact matching is by words.** The evals' keys match facts as text, with alternatives.
+  A correct statement in other words can be scored as a miss; read a result's items
+  before trusting a score.
 - **Drone types.** Filing uses S1.a's drone-engineering `Requirement` and
   `EngineeringDocument`. Nothing in them is drone-specific, but an organisation without
   that pack needs them; they belong in a generic pack.

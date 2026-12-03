@@ -1,0 +1,178 @@
+{
+  "schema": "s1asd.eval-result/v1",
+  "suite": "telemetry-gateway",
+  "suite_sha256": "bfb9f568e0c26908e69e2c0f238fa4b6e72223b275f6897c8677432132e73cd9",
+  "model": {
+    "backend": "ollama",
+    "name": "qwen2.5:7b",
+    "digest": "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e"
+  },
+  "prompt": {
+    "ref": "srs-derive@1",
+    "sha256": "3a6498075c1d41487758bf437a09ff1f1a981fad1307540de3ea0e9962ee7d48"
+  },
+  "tooling_sha256": "c08b1aae22a1b9a0c900f986cc4a7c47eefb6be0ed5bbcbc8357e0d9b60c53cf",
+  "inputs": [
+    {
+      "kind": "SYSRS",
+      "name": "sysrs.md",
+      "sha256": "645da8336608cfcfa59678f77aaddf2594696dab97c01de8ccbf21762d02cfa2"
+    },
+    {
+      "kind": "IRS",
+      "name": "irs.md",
+      "sha256": "8a423685a86c8e4c8e25ca90255190ba67bbacda30f7aec984548f689591a7af"
+    },
+    {
+      "kind": "MOM",
+      "name": "mom-2026-11-20.md",
+      "sha256": "d277a89fa2da6eb93bd4c7dfd5999508027eb3aa452eb2ff0274c0f026c6ed5b"
+    }
+  ],
+  "scores": {
+    "allocation": 0.8,
+    "citations": 0.6667,
+    "facts": 0.875,
+    "needs_review": 0,
+    "first_pass": 1.0
+  },
+  "items": [
+    {
+      "id": "SYS-TLM-001",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall decode MAVLink messages and extract position, attitude and status data from HEARTBEAT, GLOBAL_POSITION_INT, ATTITUDE, SYS_STATUS, SYSTEM_TIME and GPS_RAW_INT messages at a rate of 10 Hz or faster.",
+        "The software shall format the extracted data into JSON conforming to telemetry contract v1 and publish it on MQTT topic telemetry/v1/{tenant}/{vehicle} at QoS 1.",
+        "The software shall ensure the gateway connects to the broker over TLS 1.2 or later, with a username and password of its own."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-TLM-002",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall ensure that 95% of telemetry samples are stored within 500 ms of the time they were taken by the drone, with up to 100 drones connected."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-TLM-003",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall timestamp each sample with the drone's own clock.",
+        "The software shall record which clock source was used for each sample, either the drone's own clock or an estimated value."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-TLM-004",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall buffer up to 60 seconds of telemetry samples in memory while the broker is unreachable.",
+        "The software shall drop the oldest sample when the buffer reaches 60 seconds of samples and count how many samples were dropped."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-SEC-001",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall establish encrypted communication with the data platform using TLS 1.2 or later, as an authenticated client."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-SEC-002",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall decode MAVLink messages and publish them in a tenant-specific MQTT topic.",
+        "The software shall ensure that telemetry data from different companies is kept separate by tenant."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-SEC-003",
+      "expected_allocated": true,
+      "allocated": false,
+      "reason": "The requirement is met by hardware (serial port configuration) and not software.",
+      "statements": [],
+      "missing_citations": [
+        "MOM-2026-11-20-D3"
+      ],
+      "missing_facts": [
+        "read-only|read only|never write|not write"
+      ],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-OPS-001",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall monitor the status of each drone and report whether it is armed, so that no software update starts while a drone is in flight."
+      ],
+      "missing_citations": [
+        "IRS-STS-001"
+      ],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-OPS-002",
+      "expected_allocated": true,
+      "allocated": false,
+      "reason": "This requirement pertains to the ground station's operational capability and does not fall under software requirements. It is a system-level constraint.",
+      "statements": [],
+      "missing_citations": [],
+      "missing_facts": [
+        "internet"
+      ],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-OPS-003",
+      "expected_allocated": false,
+      "allocated": false,
+      "reason": "The requirement for the ground station to be housed in a weatherproof case rated IP65 is a physical hardware requirement and not related to software functionality.",
+      "statements": [],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    }
+  ]
+}

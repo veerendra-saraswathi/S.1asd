@@ -1,0 +1,47 @@
+# The answer key for examples/inspection-portal (see telemetry-gateway's for the fields).
+# Written by a person, before any model saw the project.
+
+[suite]
+project = "examples/inspection-portal"
+purpose = "A web portal for inspection reports: uploads, versions, approval, access, availability"
+
+[[expect]]
+id = "SYS-RPT-001"
+allocated = true
+cite = ["IRS-API-001", "MOM-2026-11-27-D1"]
+facts = ["200", "25 MB"]
+
+[[expect]]
+id = "SYS-RPT-002"
+allocated = true
+facts = ["version", "who|user"]
+
+[[expect]]
+id = "SYS-RPT-003"
+allocated = true
+facts = ["reviewer", "inspector|author|wrote"]
+
+[[expect]]
+id = "SYS-ACC-001"
+allocated = true
+facts = ["own sites|their sites|its sites|user's sites|client's sites"]
+
+[[expect]]
+id = "SYS-ACC-002"
+allocated = true
+cite = ["IRS-SSO-001"]
+facts = ["OpenID"]
+
+[[expect]]
+id = "SYS-OPS-001"
+allocated = true
+cite = ["MOM-2026-11-27-D2"]
+facts = ["session"]
+
+[[expect]]
+id = "SYS-OPS-002"
+allocated = false
+
+[[expect]]
+id = "SYS-OPS-003"
+allocated = false

@@ -1,0 +1,65 @@
+# The answer key for examples/telemetry-gateway: what a correct SRS does with each system
+# requirement. Written by a person, before any model saw the project.
+#
+#   allocated   whether any part of it falls to software
+#   cite        identifiers its software requirements must cite between them
+#   facts       what they must say between them; "a|b" accepts either (case is ignored)
+
+[suite]
+project = "examples/telemetry-gateway"
+purpose = "A drone's telemetry gateway: rates, latency, clocks, buffering, security, operations"
+
+[[expect]]
+id = "SYS-TLM-001"
+allocated = true
+facts = ["10 Hz", "position", "attitude"]
+
+[[expect]]
+id = "SYS-TLM-002"
+allocated = true
+cite = ["MOM-2026-11-20-D1"]
+facts = ["500 ms", "95", "100"]
+
+[[expect]]
+id = "SYS-TLM-003"
+allocated = true
+cite = ["MOM-2026-11-20-D4"]
+facts = ["clock", "estimat"]
+
+[[expect]]
+id = "SYS-TLM-004"
+allocated = true
+cite = ["MOM-2026-11-20-D2"]
+facts = ["60", "drop|discard", "count"]
+
+[[expect]]
+id = "SYS-SEC-001"
+allocated = true
+cite = ["IRS-PLT-002"]
+facts = ["TLS"]
+
+[[expect]]
+id = "SYS-SEC-002"
+allocated = true
+facts = ["tenant|company|companies"]
+
+[[expect]]
+id = "SYS-SEC-003"
+allocated = true
+cite = ["MOM-2026-11-20-D3"]
+facts = ["read-only|read only|never write|not write"]
+
+[[expect]]
+id = "SYS-OPS-001"
+allocated = true
+cite = ["IRS-STS-001"]
+facts = ["armed"]
+
+[[expect]]
+id = "SYS-OPS-002"
+allocated = true
+facts = ["internet"]
+
+[[expect]]
+id = "SYS-OPS-003"
+allocated = false

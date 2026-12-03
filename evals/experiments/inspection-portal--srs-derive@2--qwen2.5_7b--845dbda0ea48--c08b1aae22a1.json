@@ -1,0 +1,147 @@
+{
+  "schema": "s1asd.eval-result/v1",
+  "suite": "inspection-portal",
+  "suite_sha256": "c9daeb571b32f86a94ac1f2efcabc5da94870a2ca4d2d5e2713eb55e03541604",
+  "model": {
+    "backend": "ollama",
+    "name": "qwen2.5:7b",
+    "digest": "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e"
+  },
+  "prompt": {
+    "ref": "srs-derive@2",
+    "sha256": "9455d44c5c6dd75207b9944d56004b4e8c5ee9c66a436be25cfb60bc820dc426"
+  },
+  "tooling_sha256": "c08b1aae22a1b9a0c900f986cc4a7c47eefb6be0ed5bbcbc8357e0d9b60c53cf",
+  "inputs": [
+    {
+      "kind": "SYSRS",
+      "name": "sysrs.md",
+      "sha256": "c886cbbf749ba3109a95be82cb188316427d14f0af348bc6d962ce317933bfa4"
+    },
+    {
+      "kind": "IRS",
+      "name": "irs.md",
+      "sha256": "04535cc73fc957f64738ea1d46f0cd8ab1d386d827688263067597edb171cff0"
+    },
+    {
+      "kind": "MOM",
+      "name": "mom-2026-11-27.md",
+      "sha256": "5a1c0908099f67a74e23c330f129d2337141c1d609fabbaeffab21ff52f0ed46"
+    }
+  ],
+  "scores": {
+    "allocation": 1.0,
+    "citations": 1.0,
+    "facts": 0.6667,
+    "needs_review": 0,
+    "first_pass": 1.0
+  },
+  "items": [
+    {
+      "id": "SYS-RPT-001",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall accept up to 200 photographs in a multipart HTTP POST request to /api/v1/reports, rejecting any photograph over 25 MB with an error message."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-RPT-002",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall store every version of a report, including the user who changed it and the timestamp of the change."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-RPT-003",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall ensure that the inspector who wrote a report cannot approve it."
+      ],
+      "missing_citations": [],
+      "missing_facts": [
+        "reviewer"
+      ],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-ACC-001",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall authenticate users and determine their associated sites before displaying reports."
+      ],
+      "missing_citations": [],
+      "missing_facts": [
+        "own sites|their sites|its sites|user's sites|client's sites"
+      ],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-ACC-002",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall authenticate users with OpenID Connect against the company's identity provider."
+      ],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-OPS-001",
+      "expected_allocated": true,
+      "allocated": true,
+      "reason": "",
+      "statements": [
+        "The software shall run two instances behind a load balancer to ensure the system is available 99.5% of each month, outside announced maintenance."
+      ],
+      "missing_citations": [],
+      "missing_facts": [
+        "session"
+      ],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-OPS-002",
+      "expected_allocated": false,
+      "allocated": false,
+      "reason": "This requirement is met by the hosting provider, not the software itself.",
+      "statements": [],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    },
+    {
+      "id": "SYS-OPS-003",
+      "expected_allocated": false,
+      "allocated": false,
+      "reason": "This requirement is met by the company's reporting course and training process, not by the software itself.",
+      "statements": [],
+      "missing_citations": [],
+      "missing_facts": [],
+      "problems": [],
+      "attempts": 1
+    }
+  ]
+}
