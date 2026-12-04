@@ -21,6 +21,11 @@ requirement's verdict follows from the plan and the results:
   NOT_TESTED   the plan names no test for it
   BY_PERSON    verified by Analysis, Inspection or Demonstration: a person records it
 
+A plan a person has approved (baselined in S2, at the revision the report uses) settles
+what the model could only suggest: its tests are the ones that verify each requirement.
+Under an approved plan, passing tests give VERIFIED; the report says the plan's approval
+is its basis.
+
 The report names the code revision, the toolchain, when it ran and the hash of the
 results, so the verdicts can be traced to the run that produced them.
 """
@@ -357,7 +362,7 @@ def read_results(path: Path) -> tuple[str, dict]:
 # --- the report ----------------------------------------------------------------------------
 
 
-def verdict(entry: dict, results: dict[str, dict]) -> tuple[str, list[dict]]:
+def verdict(entry: dict, results: dict[str, dict], approved: bool = False) -> tuple[str, list[dict]]:
     if entry["by"] == "person":
         return "BY_PERSON", []
     if not entry["tests"]:
@@ -369,9 +374,20 @@ def verdict(entry: dict, results: dict[str, dict]) -> tuple[str, list[dict]]:
     if got - {"pass"}:
         return "NOT_RUN", ran
     coverage = entry.get("coverage") or {}
-    if coverage and all(coverage.get(t, {}).get("covers") == "part" for t in entry["tests"]):
+    if not approved and coverage and all(coverage.get(t, {}).get("covers") == "part" for t in entry["tests"]):
         return "PARTLY_VERIFIED", ran
     return "VERIFIED", ran
+
+
+def _basis(v: str, entry: dict, approval: dict | None) -> str:
+    """Why a VERIFIED is VERIFIED: the plan a person approved, or the model's second look."""
+    if v != "VERIFIED":
+        return ""
+    if approval is not None:
+        return (
+            f"plan approved ({approval['document']} {approval['revision']} baselined in {approval['source']})"
+        )
+    return "the plan's second look: a test checks all of it"
 
 
 def build_report(
@@ -382,19 +398,22 @@ def build_report(
     output: str,
     run: dict,
     template: Template,
+    approval: dict | None = None,
 ) -> dict:
+    """approval: where a person's approval of the plan was found (S2's record), or None."""
     results, package_fail = parse_go_test(output, code.module)
     known = {t["id"] for t in stp["tests"]}
     results = {k: v for k, v in results.items() if k in known or k.rsplit(".", 1)[0] in code.packages}
     verdicts = []
     for p in stp["plan"]:
-        v, ran = verdict(p, results)
+        v, ran = verdict(p, results, approval is not None)
         verdicts.append(
             {
                 "requirement": p["requirement"],
                 "statement": p["statement"],
                 "verification": p["verification"],
                 "verdict": v,
+                "basis": _basis(v, p, approval),
                 "tests": ran,
             }
         )
@@ -407,7 +426,7 @@ def build_report(
             "template": {"name": template.path.name, "sha256": template.sha256},
         },
         "inputs": {
-            "stp": {"tag": stp_ref[0], "commit": stp_ref[1]},
+            "stp": {"tag": stp_ref[0], "commit": stp_ref[1], "approval": approval},
             "code": stp["inputs"]["code"],
             "run": run | {"results_sha256": hashlib.sha256(output.encode()).hexdigest()},
         },
@@ -590,6 +609,18 @@ def _report_references(record: dict, number: int) -> list[str]:
         out += [f"Run with {r['toolchain']} on {r['host']}, from {r['started']} to {r['finished']}.", ""]
     else:
         out += [f"Results read from `{r['file']}`, not run by s1asd.", ""]
+    approval = i["stp"].get("approval")
+    if approval:
+        line = (
+            f"The plan is approved: {approval['document']} {approval['revision']} is baselined in "
+            f"{approval['source']}, so passing tests verify what it names them for."
+        )
+        out += [line, ""]
+    else:
+        out += [
+            "The plan is not approved: a requirement its tests check only in part stays PARTLY_VERIFIED.",
+            "",
+        ]
     return out
 
 
@@ -610,10 +641,10 @@ def _summary(record: dict, number: int) -> list[str]:
 
 
 def _verdicts(record: dict, number: int) -> list[str]:
-    out = ["| Software requirement | Verdict | Tests |", "|---|---|---|"]
+    out = ["| Software requirement | Verdict | Tests | Basis |", "|---|---|---|---|"]
     for v in record["verdicts"]:
         tests = ", ".join(f"`{t['test'].rsplit('.', 1)[1]}` {t['result']}" for t in v["tests"]) or "—"
-        out.append(f"| {v['requirement']} | **{v['verdict']}** | {tests} |")
+        out.append(f"| {v['requirement']} | **{v['verdict']}** | {tests} | {v.get('basis') or '—'} |")
     return out + [""]
 
 

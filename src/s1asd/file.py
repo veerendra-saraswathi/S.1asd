@@ -1,4 +1,4 @@
-"""File a versioned SRS into S2 as drafts, and ask for its baseline.
+"""File a versioned SRS, and the documents drawn from it, into S2 as drafts, and ask for baselines.
 
 `file` runs as S.1asd's own service account (document-drafter), through the sdlc-drafts
 pack's actions, and S2's policy (policies/s2/sdlc/drafts.rego) decides each one:
@@ -9,7 +9,11 @@ pack's actions, and S2's policy (policies/s2/sdlc/drafts.rego) decides each one:
   3. the SRS, as the agent's, at the store's version (v3), naming its git tag and commit;
   4. its software requirements, specified in it and derived from the system and
      interface requirements they cite;
-  5. software requirements an earlier version held and this one does not, superseded.
+  5. software requirements an earlier version held and this one does not, superseded;
+  6. the SDD, ICD, STP and STR, each based on the documents it was drawn from, unless
+     S2 now holds a different revision of one of them (then a person draws it again);
+  7. the STR's unit-test run, and the requirements it verified, only under a test plan
+     a person has baselined.
 
 Each record is created when S2 lacks it, revised when it differs, and left alone when
 it matches, so filing twice changes nothing. An approved requirement is never changed:
@@ -114,7 +118,7 @@ class Filer:
 
     def document(
         self,
-        f: Filed,
+        f: Filed | Downstream,
         document_id: str,
         name: str,
         kind: str,
@@ -225,24 +229,170 @@ class Filer:
         return f
 
 
-def request_baseline(onto: o.Ontology, srs: dict, tag: str, commit: str) -> o.ActionExecution:
+def version_of(tag: str) -> str:
+    """SRS-telemetry-gateway-v2 -> v2."""
+    return tag.rsplit("-", 1)[1]
+
+
+def _summary(kind: str, record: dict) -> str:
+    """What the approver is told a document holds."""
+    c = record["checks"]
+    if kind == "SRS":
+        return f"{c['software_requirements']} software requirements from {c['system_requirements']} system requirements"
+    if kind == "STR":
+        return ", ".join(f"{k} {n}" for k, n in c["verdicts"].items() if n)
+    if kind == "STP":
+        return f"a plan for {len(record['plan'])} software requirements"
+    return f"drawn from {', '.join(i['tag'] for i in _bases(record))}"
+
+
+def request_baseline(
+    onto: o.Ontology, record: dict, tag: str, commit: str, kind: str = "SRS"
+) -> o.ActionExecution:
     """A person asks for the filed revision to become the baseline; a second person decides."""
-    checks = srs["checks"]
+    checks = record["checks"]
     if not checks["passed"]:
         raise FileError(
             f"{tag} has {len(checks['errors'])} errors in its checks: resolve them before a baseline"
         )
-    srs_id = doc_id(srs["project"]["id"], "SRS")
-    version = tag.rsplit("-", 1)[1]
-    have = _get(onto.engineering_document.get, srs_id)
+    document_id = doc_id(record["project"]["id"], kind)
+    version = version_of(tag)
+    have = _get(onto.engineering_document.get, document_id)
     if have is None or have.revision != version:
         raise FileError(
-            f"S2 holds {srs_id} at {have.revision if have else 'no revision'}, not {version}: run `s1asd file` first"
+            f"S2 holds {document_id} at {have.revision if have else 'no revision'}, not {version}: run `s1asd file` first"
         )
     note = (
-        f"{tag} ({commit[:12]}): {checks['software_requirements']} software requirements from "
-        f"{checks['system_requirements']} system requirements; {len(checks['warnings'])} warnings for the approver to read."
+        f"{tag} ({commit[:12]}): {_summary(kind, record)}; "
+        f"{len(checks['warnings'])} warnings for the approver to read."
     )
     return onto.actions.baseline_document(
-        document_id=srs_id, revision=version, note=note, idempotency_key=f"s1asd:baseline:{srs_id}:{version}"
+        document_id=document_id,
+        revision=version,
+        note=note,
+        idempotency_key=f"s1asd:baseline:{document_id}:{version}",
     )
+
+
+# --- the documents drawn from the SRS ----------------------------------------------------
+
+DOWNSTREAM = ("SDD", "ICD", "STP", "STR")
+
+
+def _bases(record: dict) -> list[dict]:
+    """The documents a record was drawn from, as its inputs name them: [{"kind", "tag"}]."""
+    inputs = record.get("inputs") or {}
+    return [
+        {"kind": k.upper(), "tag": inputs[k]["tag"]}
+        for k in ("srs", "sdd", "stp")
+        if isinstance(inputs.get(k), dict) and "tag" in inputs[k]
+    ]
+
+
+def versioned(store: Path, project: str) -> list[tuple[str, dict, str, str]]:
+    """Each downstream document the store holds a version of: (kind, record, tag, commit)."""
+    out = []
+    for kind in DOWNSTREAM:
+        if (store / project / f"{kind}.json").is_file():
+            out.append((kind, *latest(store, project, kind)))
+    return out
+
+
+def unit_run_id(project: str, record: dict) -> str:
+    """A test report's run, named by its results: the same run is the same record."""
+    return f"TR-{project.upper()}-UNIT-{record['inputs']['run']['results_sha256'][:12]}"
+
+
+@dataclass
+class Downstream:
+    filed: list[str] = field(default_factory=list)  # tags filed now or found already filed
+    created: list[str] = field(default_factory=list)
+    revised: list[str] = field(default_factory=list)
+    linked: list[str] = field(default_factory=list)
+    unchanged: int = 0
+    verified: list[str] = field(default_factory=list)
+    for_a_person: list[str] = field(default_factory=list)
+
+
+class DownstreamFiler(Filer):
+    def file_all(self, project: str, name: str, docs: list[tuple[str, dict, str, str]]) -> Downstream:
+        """File each document after its bases; a document drawn from a revision S2 no longer
+        holds is not filed, and a person is told to draw it again."""
+        out = Downstream()
+        for kind, record, tag, commit in docs:
+            document_id = doc_id(project, kind)
+            stale = []
+            for b in _bases(record):
+                basis = _get(self.onto.engineering_document.get, doc_id(project, b["kind"]))
+                if basis is None or basis.revision != version_of(b["tag"]):
+                    held = basis.revision if basis else "nothing"
+                    stale.append(f"{b['tag']}, but S2 holds {b['kind']} at {held}")
+            if stale:
+                out.for_a_person.append(
+                    f"{tag} not filed: it is drawn from {'; '.join(stale)}. Draw it again (s1asd {kind.lower()})"
+                )
+                continue
+            self.document(
+                out, document_id, f"{kind}: {name}", kind, "AGENT", version_of(tag), f"{tag}@{commit}"
+            )
+            linked = {d.document_id for d in self.onto.engineering_document.based_on(document_id)}
+            for b in _bases(record):
+                basis_id = doc_id(project, b["kind"])
+                if basis_id not in linked:
+                    params = {"document_id": document_id, "basis_id": basis_id}
+                    self.a.link_document_basis(**params, idempotency_key=key("linkDocumentBasis", params))
+                    out.linked.append(f"{document_id} -> {basis_id}")
+            out.filed.append(tag)
+            if kind == "STR":
+                self._run(out, project, name, record, tag, commit)
+        return out
+
+    def _run(self, out: Downstream, project: str, name: str, record: dict, tag: str, commit: str) -> None:
+        """The report's test run, and the requirements it verified under a baselined plan."""
+        run = record["inputs"]["run"]
+        if not (run.get("started") and run.get("finished")):
+            out.for_a_person.append(
+                f"{tag} read its results from a file, with no run times: its run is not filed"
+            )
+            return
+        run_id = unit_run_id(project, record)
+        c = record["checks"]
+        if _get(self.onto.test_run.get, run_id) is None:
+            failed = c["failed_tests"] or not c["passed"]
+            params = {
+                "test_run_id": run_id,
+                "name": f"Unit tests: {name} ({record['inputs']['code']['commit'][:12]})",
+                "verdict": "FAIL" if failed else "PASS",
+                "started_at": run["started"],
+                "ended_at": run["finished"],
+                "log_uri": f"{tag}@{commit}",
+                "note": f"{c['tests_run']} tests: {c['passed_tests']} passed, {c['failed_tests']} failed, "
+                f"{c['skipped_tests']} skipped. {run.get('command', '')}".strip(),
+            }
+            self.a.file_unit_test_run(**params, idempotency_key=key("fileUnitTestRun", params))
+            out.created.append(run_id)
+        verified = [v["requirement"] for v in record["verdicts"] if v["verdict"] == "VERIFIED"]
+        if not verified:
+            return
+        plan_tag = record["inputs"]["stp"]["tag"]
+        plan_id = doc_id(project, "STP")
+        plan = _get(self.onto.engineering_document.get, plan_id)
+        if plan is None or plan.status != "BASELINED" or plan.revision != version_of(plan_tag):
+            out.for_a_person.append(
+                f"{tag} reports {len(verified)} requirements VERIFIED, but S2 holds the plan {plan_id} "
+                f"{'not at all' if plan is None else f'{plan.status} at {plan.revision}'}, not baselined at "
+                f"{version_of(plan_tag)}: they are not recorded as verified until a person baselines the plan"
+            )
+            return
+        have = {r.requirement_id for r in self.onto.test_run.verifies(run_id)}
+        for rid in verified:
+            if rid in have:
+                continue
+            params = {
+                "test_run_id": run_id,
+                "requirement_id": rid,
+                "plan_id": plan_id,
+                "plan_revision": plan.revision,
+            }
+            self.a.link_verified_requirement(**params, idempotency_key=key("linkVerifiedRequirement", params))
+            out.verified.append(rid)

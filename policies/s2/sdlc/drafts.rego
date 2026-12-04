@@ -15,6 +15,10 @@
 #                  approved one changes only by a person's hand
 #   derivation     a software requirement derives from a system or interface one
 #   revisions      a document's new revision must differ from the one it has
+#   basis          a draft generated document is drawn from another document on record
+#   test runs      the drafter records unit-test runs only, as a test report found them
+#   verified       a software requirement is linked as verified by a run only under a
+#                  test plan (STP) that a person baselined, at the revision baselined
 #
 # Served by S2's OPA as s2/sdlc/drafts. `make install-policy` in S.1asd copies it.
 package s2.sdlc.drafts
@@ -26,6 +30,7 @@ import data.s2.actions.common
 actions := {
 	"fileDocumentDraft", "reviseDocumentDraft", "fileRequirementDraft",
 	"reviseRequirementDraft", "supersedeRequirementDraft", "linkDerivedRequirement",
+	"linkDocumentBasis", "fileUnitTestRun", "linkVerifiedRequirement",
 }
 
 generated_kinds := {"SRS", "SDD", "ICD", "STP", "STR"}
@@ -120,6 +125,93 @@ deny contains sprintf("a software requirement derives from a system or interface
 	name == "linkDerivedRequirement"
 	parent != null
 	not parent.level in {"SYSTEM", "INTERFACE"}
+}
+
+# --- what a generated document was drawn from ------------------------------------------
+
+basis := object.get(input, ["context", "basis", "properties"], null)
+
+deny contains sprintf("%v is not on record: file it first", [p.documentId]) if {
+	name == "linkDocumentBasis"
+	target == null
+}
+
+deny contains sprintf("%v is a %v: only a generated document is linked to its basis", [p.documentId, target.kind]) if {
+	name == "linkDocumentBasis"
+	target != null
+	not target.kind in generated_kinds
+}
+
+deny contains sprintf("%v is %v: only a draft is changed by the drafter", [p.documentId, target.status]) if {
+	name == "linkDocumentBasis"
+	target != null
+	target.status != "DRAFT"
+}
+
+deny contains sprintf("%v is not on record", [p.basisId]) if {
+	name == "linkDocumentBasis"
+	basis == null
+}
+
+deny contains "a document is not its own basis" if {
+	name == "linkDocumentBasis"
+	p.documentId == p.basisId
+}
+
+# --- test runs and what they verified ----------------------------------------------------
+
+deny contains sprintf("%v is already on record: a run is recorded once", [p.testRunId]) if {
+	name == "fileUnitTestRun"
+	target != null
+}
+
+requirement := object.get(input, ["context", "requirement", "properties"], null)
+
+plan := object.get(input, ["context", "plan", "properties"], null)
+
+deny contains sprintf("%v is not on record: file it first", [p.testRunId]) if {
+	name == "linkVerifiedRequirement"
+	target == null
+}
+
+deny contains sprintf("%v is a %v run: the drafter links unit-test runs only", [p.testRunId, target.kind]) if {
+	name == "linkVerifiedRequirement"
+	target != null
+	target.kind != "UNIT"
+}
+
+deny contains sprintf("%v is not on record", [p.requirementId]) if {
+	name == "linkVerifiedRequirement"
+	requirement == null
+}
+
+deny contains sprintf("%v is a %v requirement: a unit-test run verifies software requirements", [p.requirementId, requirement.level]) if {
+	name == "linkVerifiedRequirement"
+	requirement != null
+	requirement.level != "SOFTWARE"
+}
+
+deny contains sprintf("%v is not on record", [p.planId]) if {
+	name == "linkVerifiedRequirement"
+	plan == null
+}
+
+deny contains sprintf("%v is a %v, not a test plan", [p.planId, plan.kind]) if {
+	name == "linkVerifiedRequirement"
+	plan != null
+	plan.kind != "STP"
+}
+
+deny contains sprintf("the plan %v is %v at %v: a requirement counts as verified only under a plan a person baselined, at %v", [p.planId, plan.status, plan.revision, p.planRevision]) if {
+	name == "linkVerifiedRequirement"
+	plan != null
+	plan.kind == "STP"
+	not baselined_at(plan, p.planRevision)
+}
+
+baselined_at(doc, revision) if {
+	doc.status == "BASELINED"
+	doc.revision == revision
 }
 
 default allow := false

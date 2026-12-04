@@ -8,8 +8,9 @@ s1asd sdd PROJECT --store DIR          draft the SDD from the latest SRS and the
 s1asd icd PROJECT --store DIR          the ICD from the interfaces' contracts, the SDD and the code
 s1asd stp PROJECT --store DIR          the test plan: which of the code's tests verify each requirement
 s1asd str PROJECT --store DIR          the test report: run the tests, a verdict for each requirement
-s1asd file PROJECT --store DIR         file the latest SRS into S2 as drafts (S.1asd's account)
-s1asd baseline PROJECT --store DIR     ask for its baseline, as a person (S2_TOKEN)
+s1asd str PROJECT --store DIR --s2     the same, under the plan's approval if S2 holds it baselined
+s1asd file PROJECT --store DIR         file the SRS, SDD, ICD, STP and STR into S2 as drafts (S.1asd's account)
+s1asd baseline PROJECT --store DIR [--kind STP]  ask for a document's baseline, as a person (S2_TOKEN)
 s1asd apply-pack PACK                  apply a pack to S2 (S2_TOKEN of an ontology admin)
 s1asd eval run [--suite S] [--fake]    draft each suite's SRS and grade it against its key
 s1asd eval gate [--offline]            refuse a prompt, model or code change that scores worse
@@ -40,7 +41,7 @@ from .code import CodeError
 from .derive import Deriver
 from .design import load_design
 from .extract import extract
-from .file import FileError, Filer, latest, request_baseline
+from .file import DownstreamFiler, FileError, doc_id, latest, request_baseline, version_of, versioned
 from .project import ProjectError, load
 from .review import ReviewError, score, sheet
 from .srs import TemplateError, build, dumps, load_template, render
@@ -309,7 +310,10 @@ def cmd_str(args: argparse.Namespace) -> int:
     else:
         print(f"{project.name}: running the tests ...", flush=True)
         output, run = verification.run_go_test(code, design.include)
-    record = verification.build_report(project, stp, (stp_tag, stp_commit), code, output, run, template)
+    approval = plan_approval(args, project.id, stp_tag) if args.s2 else None
+    record = verification.build_report(
+        project, stp, (stp_tag, stp_commit), code, output, run, template, approval
+    )
     c = record["checks"]
     v = c["verdicts"]
     print(
@@ -360,11 +364,32 @@ def person_token() -> str:
     return token
 
 
+def plan_approval(args: argparse.Namespace, project: str, stp_tag: str) -> dict | None:
+    """S2's record of a person's approval of the plan, at the revision the report uses."""
+    onto = ontology.Ontology.connect(args.api, drafter_token(args))
+    plan_id = doc_id(project, "STP")
+    try:
+        plan = onto.engineering_document.get(plan_id)
+    except ontology.S2Error as e:
+        if e.status != 404:
+            raise
+        print(f"  S2 holds no {plan_id}: the plan is not approved")
+        return None
+    if plan.status == "BASELINED" and plan.revision == version_of(stp_tag):
+        print(f"  the plan is approved: {plan_id} {plan.revision} is baselined in S2")
+        return {"source": "S2", "document": plan_id, "revision": plan.revision}
+    print(
+        f"  S2 holds {plan_id} {plan.status} at {plan.revision}, not baselined at {version_of(stp_tag)}: not approved"
+    )
+    return None
+
+
 def cmd_file(args: argparse.Namespace) -> int:
     project = load(args.project)
     srs, tag, commit = latest(args.store, project.id)
     onto = ontology.Ontology.connect(args.api, drafter_token(args))
-    f = Filer(onto).file(srs, tag, commit)
+    filer = DownstreamFiler(onto)
+    f = filer.file(srs, tag, commit)
     print(f"{tag} ({commit[:12]}) filed in S2 as {f.document_id}")
     print(
         f"  {len(f.created)} created, {len(f.revised)} revised, {f.unchanged} unchanged, "
@@ -379,14 +404,22 @@ def cmd_file(args: argparse.Namespace) -> int:
         )
     else:
         print(f"  its checks have {len(srs['checks']['errors'])} errors: no baseline until they are resolved")
+    d = filer.file_all(project.id, project.name, versioned(args.store, project.id))
+    if d.filed or d.for_a_person:
+        print(
+            f"{', '.join(d.filed) or 'no other document'} filed: {len(d.created)} created, {len(d.revised)} revised, "
+            f"{d.unchanged} unchanged, {len(d.linked)} bases linked, {len(d.verified)} requirements recorded as verified"
+        )
+    for line in d.for_a_person:
+        print(f"  for a person: {line}")
     return 0
 
 
 def cmd_baseline(args: argparse.Namespace) -> int:
     project = load(args.project)
-    srs, tag, commit = latest(args.store, project.id)
+    record, tag, commit = latest(args.store, project.id, args.kind)
     onto = ontology.Ontology.connect(args.api, person_token())
-    ex = request_baseline(onto, srs, tag, commit)
+    ex = request_baseline(onto, record, tag, commit, args.kind)
     print(
         f"baselineDocument {ex.parameters['documentId']} {ex.parameters['revision']}: {ex.status} (execution {ex.id})"
     )
@@ -538,6 +571,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--prompt", default="srs-derive")
     p.set_defaults(func=cmd_srs)
 
+    def s2_args(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--api", default=os.environ.get("S2_API", "http://localhost:8000"))
+        p.add_argument(
+            "--token-url",
+            default=os.environ.get(
+                "S2_TOKEN_URL", "http://localhost:8080/realms/s2/protocol/openid-connect/token"
+            ),
+        )
+        p.add_argument("--client-id", default="s1asd", help="S.1asd's Keycloak client (service account)")
+
     p = sub.add_parser("code", help="list what the project's code holds")
     p.add_argument("project", type=Path)
     p.set_defaults(func=cmd_code)
@@ -567,27 +610,24 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument(
                 "--results", type=Path, help="read `go test -json` output instead of running the tests"
             )
+            p.add_argument(
+                "--s2",
+                action="store_true",
+                help="read the plan's approval from S2 (S.1asd's account): under it, passing tests verify",
+            )
+            s2_args(p)
         p.set_defaults(func=func)
 
-    def s2_args(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--api", default=os.environ.get("S2_API", "http://localhost:8000"))
-        p.add_argument(
-            "--token-url",
-            default=os.environ.get(
-                "S2_TOKEN_URL", "http://localhost:8080/realms/s2/protocol/openid-connect/token"
-            ),
-        )
-        p.add_argument("--client-id", default="s1asd", help="S.1asd's Keycloak client (service account)")
-
-    p = sub.add_parser("file", help="file the latest SRS into S2 as drafts")
+    p = sub.add_parser("file", help="file the latest SRS, and the documents drawn from it, into S2 as drafts")
     p.add_argument("project", type=Path)
     p.add_argument("--store", type=Path, required=True)
     s2_args(p)
     p.set_defaults(func=cmd_file)
 
-    p = sub.add_parser("baseline", help="ask for the filed SRS's baseline, as a person")
+    p = sub.add_parser("baseline", help="ask for a filed document's baseline, as a person")
     p.add_argument("project", type=Path)
     p.add_argument("--store", type=Path, required=True)
+    p.add_argument("--kind", default="SRS", choices=("SRS", "SDD", "ICD", "STP", "STR"))
     s2_args(p)
     p.set_defaults(func=cmd_baseline)
 

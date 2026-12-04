@@ -1,12 +1,23 @@
 {
   "name": "sdlc-drafts",
-  "version": "0.1.0",
-  "description": "Engineering documents and requirements drafted by S.1asd, filed as drafts by its own service account. A baseline still needs a person to ask and a second person to approve (drone-engineering's baselineDocument).",
+  "version": "0.2.0",
+  "description": "Engineering documents and requirements drafted by S.1asd, filed as drafts by its own service account, with what each document was drawn from and the unit-test runs its test reports record. A baseline still needs a person to ask and a second person to approve (drone-engineering's baselineDocument). A requirement is recorded as verified only under a test plan a person has baselined.",
   "requires": [
     "drone-engineering"
   ],
   "object_types": [],
-  "link_types": [],
+  "link_types": [
+    {
+      "api_name": "basedOn",
+      "display_name": "based on",
+      "reverse_api_name": "basisFor",
+      "reverse_display_name": "basis for",
+      "description": "A generated document was drawn from this one: an SDD from its SRS, an ICD from its SDD, a test report from its plan.",
+      "source_object_type": "EngineeringDocument",
+      "target_object_type": "EngineeringDocument",
+      "cardinality": "many_to_many"
+    }
+  ],
   "action_types": [
     {
       "api_name": "fileDocumentDraft",
@@ -346,6 +357,176 @@
           "key": "{{ params.parentId }}"
         }
       },
+      "requires_approval": false,
+      "agent_access": "none"
+    },
+    {
+      "api_name": "linkDocumentBasis",
+      "display_name": "Link document basis",
+      "description": "Record that a draft generated document was drawn from another document.",
+      "target_object_type": "EngineeringDocument",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "basisId"
+        ],
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "basisId": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "edits": [
+        {
+          "op": "create_link",
+          "object_type": "EngineeringDocument",
+          "target": "{{ params.documentId }}",
+          "link_type": "basedOn",
+          "link_target": "{{ params.basisId }}"
+        }
+      ],
+      "policy_context": {
+        "basis": {
+          "object_type": "EngineeringDocument",
+          "key": "{{ params.basisId }}"
+        }
+      },
+      "policy_path": "s2/sdlc/drafts",
+      "requires_approval": false,
+      "agent_access": "none"
+    },
+    {
+      "api_name": "fileUnitTestRun",
+      "display_name": "File unit test run",
+      "description": "Record a completed run of the code's unit tests, as a test report found it.",
+      "target_object_type": "TestRun",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "testRunId",
+          "name",
+          "verdict",
+          "startedAt",
+          "endedAt",
+          "logUri"
+        ],
+        "properties": {
+          "testRunId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 200
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "FAIL"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "logUri": {
+            "type": "string",
+            "minLength": 1
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        }
+      },
+      "edits": [
+        {
+          "op": "create_object",
+          "object_type": "TestRun",
+          "target": "{{ params.testRunId }}",
+          "assign": {
+            "name": "{{ params.name }}",
+            "kind": "UNIT",
+            "status": "COMPLETED",
+            "verdict": "{{ params.verdict }}",
+            "startedAt": "{{ params.startedAt }}",
+            "endedAt": "{{ params.endedAt }}",
+            "logUri": "{{ params.logUri }}",
+            "verdictNote": "{{ params.note }}"
+          }
+        }
+      ],
+      "policy_path": "s2/sdlc/drafts",
+      "requires_approval": false,
+      "agent_access": "none"
+    },
+    {
+      "api_name": "linkVerifiedRequirement",
+      "display_name": "Link verified requirement",
+      "description": "Record that a unit test run verified a software requirement, under a test plan a person has baselined.",
+      "target_object_type": "TestRun",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "testRunId",
+          "requirementId",
+          "planId",
+          "planRevision"
+        ],
+        "properties": {
+          "testRunId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "requirementId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "planId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "planRevision": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "edits": [
+        {
+          "op": "create_link",
+          "object_type": "TestRun",
+          "target": "{{ params.testRunId }}",
+          "link_type": "verifies",
+          "link_target": "{{ params.requirementId }}"
+        }
+      ],
+      "policy_context": {
+        "requirement": {
+          "object_type": "Requirement",
+          "key": "{{ params.requirementId }}"
+        },
+        "plan": {
+          "object_type": "EngineeringDocument",
+          "key": "{{ params.planId }}"
+        }
+      },
+      "policy_path": "s2/sdlc/drafts",
       "requires_approval": false,
       "agent_access": "none"
     }

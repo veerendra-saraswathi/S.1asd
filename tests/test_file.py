@@ -10,7 +10,7 @@ import pytest
 
 from s1asd import ontology as o
 from s1asd.cli import ROOT, main
-from s1asd.file import FileError, Filer, doc_id, latest, request_baseline
+from s1asd.file import DownstreamFiler, FileError, Filer, doc_id, latest, request_baseline, versioned
 
 EXAMPLE = ROOT / "examples" / "telemetry-gateway"
 T = "2026-12-03T10:00:00Z"
@@ -35,7 +35,7 @@ class FakeS2:
         }
 
     def put(self, object_type: str, primary_key: str, /, **props: Any) -> None:
-        pk = "requirementId" if object_type == "Requirement" else "documentId"
+        pk = {"Requirement": "requirementId", "TestRun": "testRunId"}.get(object_type, "documentId")
         self.objects[(object_type, primary_key)] = {
             pk: primary_key,
             **{k: v for k, v in props.items() if v is not None},
@@ -51,6 +51,12 @@ class FakeS2:
                 return self._obj(kind, key)
             link = parts[5]
             if link == "derivedFrom":
+                return [self._obj("Requirement", t) for (l, s, t) in self.links if l == link and s == key]
+            if link == "basedOn":
+                return [
+                    self._obj("EngineeringDocument", t) for (l, s, t) in self.links if l == link and s == key
+                ]
+            if link == "verifies":
                 return [self._obj("Requirement", t) for (l, s, t) in self.links if l == link and s == key]
             if link == "requirements":
                 return [
@@ -108,6 +114,27 @@ class FakeS2:
             self.objects[("Requirement", p["requirementId"])]["status"] = "SUPERSEDED"
         elif name == "linkDerivedRequirement":
             self.links.add(("derivedFrom", p["requirementId"], p["parentId"]))
+        elif name == "linkDocumentBasis":
+            self.links.add(("basedOn", p["documentId"], p["basisId"]))
+        elif name == "fileUnitTestRun":
+            self.put(
+                "TestRun",
+                p["testRunId"],
+                name=p["name"],
+                kind="UNIT",
+                status="COMPLETED",
+                verdict=p["verdict"],
+                startedAt=p["startedAt"],
+                endedAt=p["endedAt"],
+                logUri=p["logUri"],
+                verdictNote=p.get("note"),
+            )
+        elif name == "linkVerifiedRequirement":
+            plan = self.objects[("EngineeringDocument", p["planId"])]
+            assert (plan["status"], plan["revision"]) == ("BASELINED", p["planRevision"]), (
+                "the policy refuses it"
+            )
+            self.links.add(("verifies", p["testRunId"], p["requirementId"]))
         elif name == "baselineDocument":
             return "pending_approval"
         else:
@@ -230,3 +257,106 @@ def test_the_baseline_is_asked_for_the_filed_revision(store: Path) -> None:
     srs["checks"]["errors"] = ["x"]
     with pytest.raises(FileError, match="1 errors"):
         request_baseline(o.Ontology(s2), srs, tag, commit)
+
+
+# --- the documents drawn from the SRS ----------------------------------------------------
+
+FIX = Path(__file__).parent / "fixtures"
+
+
+@pytest.fixture
+def reader(tmp_path: Path) -> Path:
+    """The fixture project's SRS, SDD, ICD, STP and STR, with a stand-in model and recorded results."""
+    import shutil
+
+    project = tmp_path / "fixtures"
+    shutil.copytree(FIX, project)
+    store, trace = tmp_path / "rdocs", ["--trace", str(tmp_path / "t.jsonl")]
+    args = [str(project / "project"), "--store", str(store)]
+    for command in ("srs", "sdd", "icd", "stp"):
+        assert main([*trace, command, *args, "--fake"]) == 0
+    main([*trace, "str", *args, "--results", str(project / "go-test.json")])
+    return store
+
+
+def file_all(s2: FakeS2, store: Path, docs=None):
+    onto = o.Ontology(s2)
+    DownstreamFiler(onto).file(*latest(store, "reader"))
+    return DownstreamFiler(onto).file_all("reader", "Reader", docs or versioned(store, "reader"))
+
+
+def test_each_document_is_filed_with_what_it_was_drawn_from(reader: Path) -> None:
+    s2 = FakeS2()
+    d = file_all(s2, reader)
+    assert [t.rsplit("-", 1)[0] for t in d.filed] == ["SDD-reader", "ICD-reader", "STP-reader", "STR-reader"]
+    for kind in ("SDD", "ICD", "STP", "STR"):
+        doc = s2.objects[("EngineeringDocument", f"DOC-READER-{kind}")]
+        assert (doc["author"], doc["status"], doc["revision"]) == ("AGENT", "DRAFT", "v1")
+    assert {(s, t) for (l, s, t) in s2.links if l == "basedOn"} == {
+        ("DOC-READER-SDD", "DOC-READER-SRS"),
+        ("DOC-READER-ICD", "DOC-READER-SDD"),
+        ("DOC-READER-ICD", "DOC-READER-SRS"),
+        ("DOC-READER-STP", "DOC-READER-SRS"),
+        ("DOC-READER-STP", "DOC-READER-SDD"),
+        ("DOC-READER-STR", "DOC-READER-STP"),
+    }
+    # Results read from a file carry no run times: the report is filed, its run is not.
+    assert d.for_a_person == [
+        "STR-reader-v1 read its results from a file, with no run times: its run is not filed"
+    ]
+    count = len(s2.actions)
+    again = file_all(s2, reader)
+    assert len(s2.actions) == count and again.unchanged == 4
+
+
+def test_a_document_drawn_from_an_older_revision_is_not_filed(reader: Path) -> None:
+    s2 = FakeS2()
+    DownstreamFiler(o.Ontology(s2)).file(*latest(reader, "reader"))
+    s2.objects[("EngineeringDocument", "DOC-READER-SRS")]["revision"] = "v2"
+    d = DownstreamFiler(o.Ontology(s2)).file_all("reader", "Reader", versioned(reader, "reader"))
+    assert d.filed == []
+    assert d.for_a_person[0] == (
+        "SDD-reader-v1 not filed: it is drawn from SRS-reader-v1, but S2 holds SRS at v2. Draw it again (s1asd sdd)"
+    )
+    # The STR is drawn from the STP, which was not filed either.
+    assert "STP-reader-v1, but S2 holds STP at nothing" in d.for_a_person[-1]
+
+
+def _run(docs, verdict: str = "VERIFIED"):
+    """The fixture's STR as if its tests had run here, with its first planned requirement verified."""
+    kind, record, tag, commit = docs[-1]
+    record = json.loads(json.dumps(record))
+    record["inputs"]["run"].update(
+        source="run", started="2026-12-04T10:00:00+00:00", finished="2026-12-04T10:00:08+00:00"
+    )
+    record["verdicts"][0]["verdict"] = verdict
+    return [*docs[:-1], (kind, record, tag, commit)], record["verdicts"][0]["requirement"]
+
+
+def test_a_run_is_filed_and_verifies_only_under_a_baselined_plan(reader: Path) -> None:
+    s2 = FakeS2()
+    docs, rid = _run(versioned(reader, "reader"))
+    d = file_all(s2, reader, docs)
+    runs = [k for (t, k) in s2.objects if t == "TestRun"]
+    assert len(runs) == 1 and runs[0].startswith("TR-READER-UNIT-")
+    run = s2.objects[("TestRun", runs[0])]
+    assert (run["kind"], run["verdict"]) == ("UNIT", "FAIL")  # a package of the fixture fails to build
+    assert run["logUri"].startswith("STR-reader-v1@")
+    # The plan is a draft: nothing is recorded as verified, and a person is told why.
+    assert d.verified == [] and "until a person baselines the plan" in d.for_a_person[-1]
+    # A person baselines the plan: the next filing records the verification, once.
+    s2.objects[("EngineeringDocument", "DOC-READER-STP")]["status"] = "BASELINED"
+    d = file_all(s2, reader, docs)
+    assert d.verified == [rid] and ("verifies", runs[0], rid) in s2.links
+    assert file_all(s2, reader, docs).verified == []
+
+
+def test_a_plan_is_baselined_like_the_srs(reader: Path) -> None:
+    s2 = FakeS2()
+    file_all(s2, reader)
+    record, tag, commit = latest(reader, "reader", "STP")
+    ex = request_baseline(o.Ontology(s2), record, tag, commit, "STP")
+    _, params, key = s2.actions[-1]
+    assert ex.status == "pending_approval" and params["documentId"] == "DOC-READER-STP"
+    assert params["note"].startswith(f"{tag} ({commit[:12]}): a plan for ")
+    assert key == "s1asd:baseline:DOC-READER-STP:v1"

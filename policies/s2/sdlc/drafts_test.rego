@@ -95,6 +95,49 @@ test_an_agent_holding_the_role_still_only_proposes if {
 	not drafts.allow with input as i
 }
 
+# --- basis -----------------------------------------------------------------------------
+
+doc(kind, status, revision) := {"object_type": "EngineeringDocument", "primary_key": "DOC-X", "properties": {"kind": kind, "status": status, "revision": revision}}
+
+basis_of(target, basis) := request("linkDocumentBasis", {"documentId": "DOC-SDD-TG", "basisId": "DOC-SRS-TG"}, target, {"basis": basis})
+
+test_a_draft_generated_document_is_linked_to_its_basis if {
+	drafts.allow with input as basis_of(doc("SDD", "DRAFT", "v1"), srs_doc)
+	"DOC-SDD-TG is BASELINED: only a draft is changed by the drafter" in refused(basis_of(doc("SDD", "BASELINED", "v1"), srs_doc))
+	"DOC-SDD-TG is a SYSRS: only a generated document is linked to its basis" in refused(basis_of(doc("SYSRS", "DRAFT", "a"), srs_doc))
+	"DOC-SRS-TG is not on record" in refused(basis_of(doc("SDD", "DRAFT", "v1"), null))
+	"DOC-SDD-TG is not on record: file it first" in refused(basis_of(null, srs_doc))
+	"a document is not its own basis" in refused(request("linkDocumentBasis", {"documentId": "D", "basisId": "D"}, doc("SDD", "DRAFT", "v1"), {"basis": srs_doc}))
+}
+
+# --- test runs -------------------------------------------------------------------------
+
+run_params := {"testRunId": "TR-1", "name": "Unit tests", "verdict": "PASS", "startedAt": "2026-12-04T10:00:00Z", "endedAt": "2026-12-04T10:00:08Z", "logUri": "STR-tg-v6@abc"}
+
+test_a_run_is_recorded_once if {
+	drafts.allow with input as request("fileUnitTestRun", run_params, null, {})
+	"TR-1 is already on record: a run is recorded once" in refused(request("fileUnitTestRun", run_params, {"properties": {"kind": "UNIT"}}, {}))
+}
+
+unit_run := {"object_type": "TestRun", "primary_key": "TR-1", "properties": {"kind": "UNIT", "verdict": "PASS"}}
+
+verified(run, requirement, plan, revision) := request("linkVerifiedRequirement", {"testRunId": "TR-1", "requirementId": "R-1", "planId": "DOC-STP-TG", "planRevision": revision}, run, {"requirement": requirement, "plan": plan})
+
+test_verified_only_under_a_baselined_plan if {
+	drafts.allow with input as verified(unit_run, req("SOFTWARE", "DRAFT"), doc("STP", "BASELINED", "v4"), "v4")
+	"the plan DOC-STP-TG is DRAFT at v4: a requirement counts as verified only under a plan a person baselined, at v4" in refused(verified(unit_run, req("SOFTWARE", "DRAFT"), doc("STP", "DRAFT", "v4"), "v4"))
+	"the plan DOC-STP-TG is BASELINED at v3: a requirement counts as verified only under a plan a person baselined, at v4" in refused(verified(unit_run, req("SOFTWARE", "DRAFT"), doc("STP", "BASELINED", "v3"), "v4"))
+	"DOC-STP-TG is a SRS, not a test plan" in refused(verified(unit_run, req("SOFTWARE", "DRAFT"), doc("SRS", "BASELINED", "v4"), "v4"))
+}
+
+test_verified_needs_a_unit_run_and_a_software_requirement if {
+	plan := doc("STP", "BASELINED", "v4")
+	"R-1 is a SYSTEM requirement: a unit-test run verifies software requirements" in refused(verified(unit_run, req("SYSTEM", "DRAFT"), plan, "v4"))
+	"TR-1 is a HILS run: the drafter links unit-test runs only" in refused(verified({"properties": {"kind": "HILS"}}, req("SOFTWARE", "DRAFT"), plan, "v4"))
+	"TR-1 is not on record: file it first" in refused(verified(null, req("SOFTWARE", "DRAFT"), plan, "v4"))
+	"R-1 is not on record" in refused(verified(unit_run, null, plan, "v4"))
+}
+
 test_another_action_is_refused if {
 	"this policy does not govern that action" in refused(request("baselineDocument", {"documentId": "D", "revision": "v1"}, srs_doc, {}))
 }

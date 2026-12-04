@@ -455,6 +455,8 @@ the 60-second buffer, and 31 of its 37 tests trace to no software requirement.
 ```bash
 uv run s1asd file examples/telemetry-gateway --store var/docs        # as S.1asd's service account
 S2_TOKEN=... uv run s1asd baseline examples/telemetry-gateway --store var/docs   # as a person
+S2_TOKEN=... uv run s1asd baseline examples/telemetry-gateway --store var/docs --kind STP
+uv run s1asd str examples/telemetry-gateway --store var/docs --s2    # under the plan's approval
 ```
 
 `file` signs in as S.1asd's own service account (Keycloak client `s1asd`). It holds
@@ -467,9 +469,16 @@ S1.a's drone-engineering types, and files:
 - the SRS, as the agent's, at its store version, with its git tag and commit;
 - its software requirements, each `specifiedIn` the SRS and `derivedFrom` the system and
   interface requirements it cites;
-- software requirements a new version dropped, superseded.
+- software requirements a new version dropped, superseded;
+- the SDD, ICD, STP and STR, as the agent's, each `basedOn` the documents it was drawn
+  from (the SDD on the SRS, the ICD on the SDD and the SRS, the STP on the SRS and the SDD,
+  the STR on the STP);
+- the STR's test run, as a unit-test `TestRun` with its verdict and times;
+- the requirements that run verified, linked `verifies`, but only under a plan a person
+  has baselined.
 
-Each record is created, revised or left alone, so filing twice changes nothing. An
+A document drawn from a revision S2 no longer holds is not filed: an SDD drawn from SRS
+v1, once S2 holds v2, is reported for a person to draw again. Each record is created, revised or left alone, so filing twice changes nothing. An
 approved requirement is never changed by the drafter: if its source now differs, `file`
 reports it for a person.
 
@@ -479,7 +488,19 @@ S2's policy (`policies/s2/sdlc/drafts.rego`) checks every action:
 - a generated document is the agent's, a source document a person's;
 - a requirement goes in a document of its level;
 - only a draft is changed;
-- software derives from system or interface requirements.
+- software derives from system or interface requirements;
+- a generated draft is based on a document on record;
+- the drafter records unit-test runs only, each once;
+- a run verifies a software requirement only under an STP that is BASELINED at the
+  revision the report used.
+
+**The plan's approval.** A 7B model cannot judge whether a test is enough to verify a
+requirement (see the STR's first run). A person can, by reviewing the STP and approving
+its baseline. `str --s2` reads that approval from S2: under a plan baselined at the
+revision it uses, passing tests give VERIFIED, and the report names the approval as the
+basis. Without it, a requirement its tests check only in part stays PARTLY_VERIFIED, and
+S2's policy refuses to record it as verified. Approval needs S2 today; a standalone
+record of a person's approval is still to come.
 
 The drafter cannot baseline. `baseline` runs with a person's own token and requests
 drone-engineering's `baselineDocument`, which S2 holds for a second person.

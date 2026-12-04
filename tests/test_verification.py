@@ -209,3 +209,20 @@ def test_a_test_the_second_look_cannot_confirm_is_dropped(code, tmp_path: Path) 
     )
     assert "copied exactly" in problems[0]
     assert "dropped on reading the test's source" in v.render_plan(rec, project, template)
+
+
+def test_an_approved_plan_settles_what_the_second_look_left_partial() -> None:
+    results, _ = v.parse_go_test(RESULTS, "example.com/goapp")
+    part = {
+        "by": "test",
+        "tests": ["internal/wire.TestEncodeKeepsTheTimestamp"],
+        "coverage": {"internal/wire.TestEncodeKeepsTheTimestamp": {"covers": "part"}},
+    }
+    assert v.verdict(part, results)[0] == "PARTLY_VERIFIED"
+    assert v.verdict(part, results, approved=True)[0] == "VERIFIED"
+    # Approval changes what passing tests mean, not whether they passed.
+    failing = {**part, "tests": [*part["tests"], "internal/wire.TestValueIsOptional"]}
+    assert v.verdict(failing, results, approved=True)[0] == "FAILED"
+    approval = {"source": "S2", "document": "DOC-X-STP", "revision": "v4"}
+    assert v._basis("VERIFIED", part, approval) == "plan approved (DOC-X-STP v4 baselined in S2)"
+    assert v._basis("PARTLY_VERIFIED", part, approval) == ""
