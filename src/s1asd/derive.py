@@ -5,6 +5,7 @@ The model writes only requirement statements. Each answer is checked before it i
   JSON in the asked-for form          one "shall" in each statement
   a verification method we know       sources it cites that exist, the parent among them
   every number in a statement appears in a source it cites (no invented values)
+  "not software" answers each design decision on the requirement, by name
 
 An answer that fails is sent back once with its problems. One that still fails is kept,
 marked as needing a person, with the problems listed: it is never silently dropped or
@@ -78,6 +79,16 @@ def check(answer: dict, parent: Requirement, ex: Extraction) -> tuple[Derived, l
             problems.append('not allocated to software, but "reason" does not say why')
         if reqs:
             problems.append("not allocated to software, yet it lists requirements")
+        # A design decision on the requirement says how the design meets it. "Not software"
+        # must then answer each one: either software carries it out, or the reason says why not.
+        unanswered = [d for d in ex.decisions_on(parent.id) if d.id not in out.reason]
+        if unanswered:
+            problems.append(
+                "not allocated to software, but decisions on it say how the design meets it: "
+                + "; ".join(f"{d.id}: {d.text!r}" for d in unanswered)
+                + ". If software carries out any of them, allocate it to software and cite the decision;"
+                ' if not, name each decision in "reason" and say why none falls to software'
+            )
         return out, problems
     if not reqs:
         return out, ["allocated to software, but it lists no requirements"]

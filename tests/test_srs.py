@@ -101,6 +101,18 @@ def test_malformed_answers_are_caught(ex) -> None:
     ]
 
 
+def test_not_software_must_answer_the_decisions_on_it(ex) -> None:
+    # v1's live miss: SYS-SEC-003 (never command a drone) declared hardware, though D3 says
+    # software opens the serial ports read-only.
+    parent = ex.requirements["SYS-SEC-003"]
+    _, problems = check(answer(False, "Met by hardware (serial port configuration)."), parent, ex)
+    assert len(problems) == 1 and "MOM-2026-11-20-D3: 'Serial ports are opened read-only" in problems[0]
+    # Naming the decision and saying why is an answer; a person still reviews every "not software".
+    assert check(answer(False, "MOM-2026-11-20-D3 is met by the port's wiring."), parent, ex)[1] == []
+    # A requirement with no decisions on it needs only a reason.
+    assert check(answer(False, "A procedure."), ex.requirements["SYS-TLM-001"], ex)[1] == []
+
+
 def test_numbers_ignore_identifiers() -> None:
     assert numbers("SYS-TLM-001 at 10 Hz, 0.50 s, TLS 1.2") == {"10", "0.5", "1.2"}
 

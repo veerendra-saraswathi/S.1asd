@@ -235,6 +235,25 @@ attempt (a larger model, or one call to allocate and a second to write).
 v1 is the starting baseline, accepted when the evals were built. Whether to keep it is
 the reviewer's decision.
 
+### A check instead of a prompt, 2026-12-04
+
+The reviewer rejected SRS v1's baseline, so the "not software" miss was fixed in code, not
+in the prompt. An answer that declares a requirement not software must now name each
+design decision on it, or it is sent back once with the decisions quoted. The prompt is
+unchanged, so every other answer is the same as before:
+
+| Prompt | Suite | Allocation | Citations | Facts | Gate |
+|---|---|---|---|---|---|
+| srs-derive v1 + decision check | inspection portal | 0.75 | 0.75 | 0.78 | passes |
+| | telemetry gateway | **0.90** | **0.83** | **0.94** | passes |
+
+On the telemetry gateway the model, sent back, allocated SYS-SEC-003 and cited D3
+(serial ports read-only). On the inspection portal it named D2 in its first reason and
+still said "not software" for keeping no session state. The check makes a "not
+software" answer face its decisions, but it cannot judge the reason. A person still
+reviews every "not software". The baseline is still v1's; accepting these results is a
+person's decision.
+
 ## Design documents: SDD and ICD
 
 ```bash
