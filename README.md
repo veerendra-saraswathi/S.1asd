@@ -450,6 +450,36 @@ mechanically.
 The run also shows what the gateway does not test: no test checks the 500 ms latency or
 the 60-second buffer, and 31 of its 37 tests trace to no software requirement.
 
+### A person's review of the plan
+
+```bash
+uv run s1asd review examples/telemetry-gateway --store var/docs --kind STP   # review-STP-...-vN.csv
+uv run s1asd stp examples/telemetry-gateway --store var/docs --review review-STP-telemetry-gateway-v4.csv
+```
+
+The sheet has a row for each test the plan chose for a requirement. The reviewer answers
+`accept` (yes or no, with a comment for no) on every row, and may add rows naming tests
+the model missed. `stp --review` draws the next plan from it with no model: accepted tests
+kept, rejected ones dropped with the comment as the reason, added ones marked as the
+reviewer's. A requirement left with no test is untested, so a test must be written. The
+plan records who reviewed it and the sheet's hash. A sheet with an unanswered row, a
+rejection with no comment, a row for another version, or a test the code lacks is refused.
+
+Until a second person baselines the plan, a test the reviewer added gives
+PARTLY_VERIFIED, not VERIFIED: one person's word is not the gate.
+
+On 2026-12-04 the review of STP v4 on qwen2.5:7b kept 3 of its 7 test choices, rejected 4
+and added 1:
+
+- **Rejected:** the 500 ms latency and the 60-second buffer were mapped to tests that
+  check neither; QoS 1 to a test of the message's form, while the code publishes at QoS
+  0; the drone's own clock to a test of the fallback clock.
+- **Kept:** the clock source (two tests) and TLS trusting only the given CA.
+- **Added:** the test that asserts a sample carries the vehicle's time.
+
+STP v5 leaves three requirements untested: latency, the buffer, and the MQTT topic and
+QoS. Tests for them belong in S1.a.
+
 ## Filing in S2
 
 ```bash

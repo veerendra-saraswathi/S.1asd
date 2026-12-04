@@ -15,7 +15,8 @@ s1asd apply-pack PACK                  apply a pack to S2 (S2_TOKEN of an ontolo
 s1asd eval run [--suite S] [--fake]    draft each suite's SRS and grade it against its key
 s1asd eval gate [--offline]            refuse a prompt, model or code change that scores worse
 s1asd eval accept                      make the current results the baseline (a person's call)
-s1asd review PROJECT --store DIR       a review sheet (CSV) for the latest SRS
+s1asd review PROJECT --store DIR       a review sheet (CSV) for the latest SRS (--kind STP: the test plan)
+s1asd stp PROJECT --store DIR --review SHEET   the next plan, as a person's review of the latest left it
 s1asd review-score SHEET               score a filled-in review sheet
 s1asd trace verify                     check the trace log's hash chain
 """
@@ -25,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -35,7 +37,7 @@ from s1aip.models import FakeBackend, ModelError, OllamaBackend
 from s1aip.prompts import PromptError, PromptStore
 from s1aip.trace import TraceLog
 
-from . import evals, icd, ontology, sdd, verification
+from . import evals, icd, ontology, plan_review, sdd, verification
 from .asking import Asker
 from .code import CodeError
 from .derive import Deriver
@@ -251,9 +253,43 @@ def _same_code(record: dict, tag: str, code, tests: bool = False) -> None:
         raise FileError(f"the code has changed since {tag} was drawn: draw it again first")
 
 
+def _reviewer() -> str:
+    name = subprocess.run(["git", "config", "user.name"], capture_output=True, text=True, check=False).stdout
+    return name.strip() or os.environ.get("USER", "a reviewer")
+
+
+def cmd_stp_review(args: argparse.Namespace, project, code) -> int:
+    """The next plan from a person's review of the latest: no model."""
+    record, tag, commit = latest(args.store, project.id, "STP")
+    _same_code(record, tag, code, tests=True)
+    rows, sha = plan_review.read(args.review)
+    reviewer = args.reviewer or _reviewer()
+    out = plan_review.revise(record, tag, commit, rows, sha, reviewer, args.review.name)
+    out["checks"] = verification.plan_checks(out)
+    r, c = out["generated_by"]["review"], out["checks"]
+    print(
+        f"{project.name}: {tag} as reviewed by {reviewer}: {r['accepted']} accepted, {r['rejected']} rejected, "
+        f"{r['added']} added; {c['by_test']} requirements with tests, {c['untested']} with none"
+    )
+    _report(c)
+    template = _design_template(args, project, "STP", verification.STP_CONTENTS)
+    _version(
+        args,
+        project,
+        "STP",
+        out,
+        verification.render_plan(out, project, template),
+        f"{tag} as reviewed by {reviewer} (sheet {sha[:12]}): {r['accepted']} accepted, "
+        f"{r['rejected']} rejected, {r['added']} added. No model.",
+    )
+    return 0
+
+
 def cmd_stp(args: argparse.Namespace) -> int:
     project = load(args.project)
     code = load_design(project).read_code()
+    if args.review:
+        return cmd_stp_review(args, project, code)
     srs, srs_tag, srs_commit = latest(args.store, project.id)
     record_sdd, sdd_tag, sdd_commit = latest(args.store, project.id, "SDD")
     _same_code(record_sdd, sdd_tag, code)
@@ -523,9 +559,16 @@ def cmd_eval_accept(args: argparse.Namespace) -> int:
 
 def cmd_review(args: argparse.Namespace) -> int:
     project = load(args.project)
-    srs, tag, commit = latest(args.store, project.id)
+    record, tag, commit = latest(args.store, project.id, args.kind)
     out = args.out or Path(f"review-{tag}.csv")
-    out.write_text(sheet(srs), encoding="utf-8")
+    if args.kind == "STP":
+        out.write_text(plan_review.sheet(record, tag), encoding="utf-8")
+        print(
+            f"{out}: {tag} ({commit[:12]}); answer accept (yes/no, a comment for no) on every row, add rows for "
+            f"tests it missed, then s1asd stp {args.project} --store {args.store} --review {out}"
+        )
+        return 0
+    out.write_text(sheet(record), encoding="utf-8")
     print(f"{out}: {tag} ({commit[:12]}); fill in correct and traced (yes/no), then s1asd review-score {out}")
     return 0
 
@@ -609,6 +652,11 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument(
                 "--no-review", action="store_true", help="no model: the contract tables and checks only"
             )
+        if kind == "stp":
+            p.add_argument(
+                "--review", type=Path, help="a filled-in plan review sheet: the next plan, no model"
+            )
+            p.add_argument("--reviewer", help="who reviewed it (default: git user.name)")
         if kind == "str":
             p.add_argument(
                 "--results", type=Path, help="read `go test -json` output instead of running the tests"
@@ -664,9 +712,10 @@ def main(argv: list[str] | None = None) -> int:
     model_args(p)
     p.set_defaults(func=cmd_eval_accept)
 
-    p = sub.add_parser("review", help="a review sheet (CSV) for the latest SRS")
+    p = sub.add_parser("review", help="a review sheet (CSV) for the latest SRS, or test plan")
     p.add_argument("project", type=Path)
     p.add_argument("--store", type=Path, required=True)
+    p.add_argument("--kind", default="SRS", choices=("SRS", "STP"))
     p.add_argument("--out", type=Path)
     p.set_defaults(func=cmd_review)
     p = sub.add_parser("review-score", help="score a filled-in review sheet")

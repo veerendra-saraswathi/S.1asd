@@ -208,7 +208,7 @@ def test_a_test_the_second_look_cannot_confirm_is_dropped(code, tmp_path: Path) 
         {"covers": "all", "evidence": 't.Fatal("made up")', "why": "x"}, "func T() {}"
     )
     assert "copied exactly" in problems[0]
-    assert "dropped on reading the test's source" in v.render_plan(rec, project, template)
+    assert "Chosen at first, then dropped" in v.render_plan(rec, project, template)
 
 
 def test_an_approved_plan_settles_what_the_second_look_left_partial() -> None:
