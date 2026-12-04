@@ -397,7 +397,10 @@ def cmd_file(args: argparse.Namespace) -> int:
     )
     for line in f.for_a_person:
         print(f"  for a person: {line}")
-    if srs["checks"]["passed"]:
+    have = onto.engineering_document.get(f.document_id)
+    if have.status == "BASELINED" and have.revision == version_of(tag):
+        print(f"  {f.document_id} {have.revision} is baselined")
+    elif srs["checks"]["passed"]:
         print(
             f"  next: a person asks for the baseline (S2_TOKEN=... s1asd baseline {args.project} --store {args.store}),"
             " and a second person approves it in S2"
